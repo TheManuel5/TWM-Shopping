@@ -1,3 +1,4 @@
+import { AuthGuard } from '@/features/auth/AuthGuard';
 import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { list, request, save, type Order, type Profile } from '../features/sales/api';
@@ -15,7 +16,7 @@ async function loadOrders() {
     return result.items.filter((order) => order.sellerRut === profile.rut);
 }
 
-export default function SellerOrdersScreen() {
+function SellerOrdersContent() {
     const query = useData(loadOrders);
     const [search, setSearch] = useState('');
     const [status, setStatus] = useState('Todos');
@@ -86,5 +87,13 @@ export default function SellerOrdersScreen() {
                 </View>
             ))}
         </Screen>
+    );
+}
+
+export default function SellerOrdersScreen() {
+    return (
+        <AuthGuard requireSeller screenTitle="Gestión de pedidos">
+            <SellerOrdersContent />
+        </AuthGuard>
     );
 }

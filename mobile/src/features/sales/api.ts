@@ -1,4 +1,4 @@
-const baseUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
+import { apiRequest } from '@/services/api';
 
 type Resource = 'conversaciones' | 'mensajes' | 'pedidos' | 'tarifas';
 
@@ -7,32 +7,8 @@ type Result<T> = {
     items: T[];
 };
 
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-    if (!baseUrl) {
-        throw new Error('Configura EXPO_PUBLIC_API_URL en mobile/.env.local.');
-    }
-
-    const response = await fetch(`${baseUrl}${path}`, {
-        ...options,
-        credentials: 'include',
-    });
-
-    if (response.status === 401) {
-        throw new Error('Inicia sesión en Shopping desde esta aplicación.');
-    }
-    if (response.status === 403) {
-        throw new Error('Tu cuenta no tiene permiso para esta acción.');
-    }
-    if (response.status === 409) {
-        throw new Error('Los datos cambiaron. Vuelve a cargar la pantalla e inténtalo otra vez.');
-    }
-
-    if (!response.ok) {
-        const body = await response.json().catch(() => null);
-        throw new Error(body?.message ?? `La API respondió ${response.status}.`);
-    }
-
-    return response.json();
+export function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+    return apiRequest<T>(path, options);
 }
 
 export function list<T>(resource: Resource) {
