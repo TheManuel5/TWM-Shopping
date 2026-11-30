@@ -1,9 +1,10 @@
-import { ModuleEntry } from "@/components/shopping/ui";
+import { AuthGuard } from '@/features/auth/AuthGuard';
+import { SellerHubScreen } from '@/features/publishing/SellerHubScreen';
+
 export default function PublishRoute() {
   return (
-    <ModuleEntry
-      title="Publicar"
-      description="La publicación de productos y servicios estará disponible al integrar el módulo del vendedor."
-    />
+    <AuthGuard requireSeller screenTitle="Publicar">
+      <SellerHubScreen />
+    </AuthGuard>
   );
 }

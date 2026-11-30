@@ -14,7 +14,13 @@ const destinations = [
 // Las pantallas de detalle viven en el Stack raíz para conservar un historial real.
 export function DetailTabBar() {
   const path = usePathname();
-  if (destinations.some(([href]) => href === path)) return null;
+  if (
+    destinations.some(([href]) => href === path) ||
+    path === "/login" ||
+    path === "/registro"
+  ) {
+    return null;
+  }
   return (
     <SafeAreaView edges={["bottom"]} style={styles.bar}>
       <View style={styles.row}>

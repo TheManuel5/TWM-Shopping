@@ -1,9 +1,10 @@
-import { ModuleEntry } from "@/components/shopping/ui";
+import { AuthGuard } from '@/features/auth/AuthGuard';
+import { MyProductsScreen } from '@/features/publishing/MyProductsScreen';
+
 export default function ProductsRoute() {
   return (
-    <ModuleEntry
-      title="Mis productos"
-      description="Aquí podrás administrar tus publicaciones cuando se integre el módulo del vendedor."
-    />
+    <AuthGuard requireSeller screenTitle="Mis productos">
+      <MyProductsScreen />
+    </AuthGuard>
   );
 }

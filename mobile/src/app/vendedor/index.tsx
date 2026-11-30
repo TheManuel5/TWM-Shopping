@@ -1,5 +1,10 @@
+import { AuthGuard } from '@/features/auth/AuthGuard';
 import { SellerHubScreen } from '@/features/publishing/SellerHubScreen';
 
 export default function SellerHubRoute() {
-  return <SellerHubScreen />;
+  return (
+    <AuthGuard requireSeller screenTitle="Panel del vendedor">
+      <SellerHubScreen />
+    </AuthGuard>
+  );
 }

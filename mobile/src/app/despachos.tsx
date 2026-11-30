@@ -1,3 +1,4 @@
+import { AuthGuard } from '@/features/auth/AuthGuard';
 import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import {
@@ -78,7 +79,7 @@ async function loadShipping() {
     };
 }
 
-export default function ShippingScreen() {
+function ShippingContent() {
     const query = useData(loadShipping);
     const [tab, setTab] = useState<'Seguimiento' | 'Tarifas'>('Tarifas');
     const [editor, setEditor] = useState<Zone | 'new' | null>(null);
@@ -394,5 +395,13 @@ export default function ShippingScreen() {
                 </>
             )}
         </Screen>
+    );
+}
+
+export default function ShippingScreen() {
+    return (
+        <AuthGuard requireSeller screenTitle="Despachos y tarifas">
+            <ShippingContent />
+        </AuthGuard>
     );
 }

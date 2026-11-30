@@ -1,3 +1,4 @@
+import { AuthGuard } from '@/features/auth/AuthGuard';
 import { useCallback, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { Text, TextInput, View } from 'react-native';
@@ -7,7 +8,7 @@ import { Action, LoadStatus, Screen, styles, useData } from '../../features/sale
 type Message = { id: string; conversationId: string; senderRut: string; text: string };
 type Thread = { id: string; name: string; customerName: string; sellerRut: string };
 
-export default function ConversationScreen() {
+function ConversationContent() {
     const { id } = useLocalSearchParams<{ id: string }>();
     const [draft, setDraft] = useState('');
     const [sending, setSending] = useState(false);
@@ -76,5 +77,13 @@ export default function ConversationScreen() {
                 </>
             )}
         </Screen>
+    );
+}
+
+export default function ConversationScreen() {
+    return (
+        <AuthGuard screenTitle="Conversación">
+            <ConversationContent />
+        </AuthGuard>
     );
 }
