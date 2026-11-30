@@ -26,16 +26,19 @@ export default function CategoriesScreen() {
   const parent = flatten(
     group && tree[group] ? { [group]: tree[group] } : tree,
   ).find((node) => node.children?.some((child) => String(child.id) === id));
-  const open = (node: Category, section: string) =>
-    router.push({
-      pathname: node.children?.length ? "/categoria/[id]" : "/catalogo",
-      params: {
-        ...(node.children?.length
-          ? { id: String(node.id) }
-          : { category: String(node.id) }),
-        group: section,
-      },
-    });
+  const open = (node: Category, section: string) => {
+    if (node.children?.length) {
+      router.push({
+        pathname: "/categoria/[id]",
+        params: { id: String(node.id), group: section },
+      });
+    } else {
+      router.push({
+        pathname: "/catalogo",
+        params: { category: String(node.id), group: section },
+      });
+    }
+  };
   const sections = selected
     ? [[group || "", selected.children || []] as const]
     : Object.entries(tree);

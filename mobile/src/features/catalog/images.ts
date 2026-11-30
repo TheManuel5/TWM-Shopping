@@ -1,6 +1,6 @@
 import { normalize } from "./model";
 import type { Listing } from "./types";
-import { apiBaseUrl } from "./gateway";
+import { resolveApiImageUri } from "@/services/api";
 
 const samples = {
   tecnologia: require("../../../assets/catalog/tecnologia.webp"),
@@ -25,9 +25,7 @@ export function gallery(item: Listing): {
   if (own.length)
     return {
       sources: [...new Set(own)].map((uri) => ({
-        uri: uri.startsWith("/")
-          ? `${apiBaseUrl.replace(/\/api$/, "")}${uri}`
-          : uri,
+        uri: resolveApiImageUri(uri) || uri,
       })),
       reference: false,
     };
