@@ -1,10 +1,8 @@
-import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import {
   AppText,
   MenuRow,
-  PrimaryButton,
   SectionTitle,
   purchaseTextScale,
 } from '../components/PurchaseUi';
@@ -17,13 +15,11 @@ export default function SellerSalesScreen({
   pendingOrdersCount,
   activeListingsCount,
   pendingQuotesCount,
-  onSwitchToBuyer,
 }: {
   salesCount: number;
   pendingOrdersCount: number;
   activeListingsCount: number;
   pendingQuotesCount: number;
-  onSwitchToBuyer: () => void;
 }) {
   return (
     <View style={styles.content}>
@@ -72,13 +68,6 @@ export default function SellerSalesScreen({
         />
       </View>
 
-      <View style={styles.note}>
-        <MaterialIcons name="info-outline" size={18} color={purple} />
-        <AppText style={styles.noteText}>
-          El panel muestra los indicadores reales de vendedor asociados a tu RUT.
-        </AppText>
-      </View>
-      <PrimaryButton label="Cambiar a modo comprador" onPress={onSwitchToBuyer} />
     </View>
   );
 }
@@ -101,6 +90,4 @@ const styles = StyleSheet.create({
   statValue: { color: purple, fontSize: purchaseTextScale.pageTitle, fontWeight: '800' },
   statLabel: { color: muted, fontSize: purchaseTextScale.body, textAlign: 'center' },
   panel: { paddingHorizontal: 14, paddingTop: 12, borderRadius: 15, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEEAF5' },
-  note: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, padding: 12, borderRadius: 12, backgroundColor: '#F0EDFF' },
-  noteText: { flex: 1, color: '#5E5973', fontSize: purchaseTextScale.body, lineHeight: 18 },
 });

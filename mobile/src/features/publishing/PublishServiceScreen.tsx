@@ -1,13 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Image, StyleSheet, Switch, Text, View } from 'react-native';
 import { resolveImageUri, saveCatalogItem } from './api';
 import type { CatalogItem } from './types';
 import {
   ActionButton,
   Badge,
   Card,
+  ChoiceChip,
   Field,
   ImageGalleryPicker,
   MultiPickerModal,
@@ -23,6 +24,7 @@ import {
   dateKey,
   flattenCategoryNamesByType,
   formatCLP,
+  normalizePositiveIntegerText,
   validateOffer,
 } from './validation';
 
@@ -83,7 +85,7 @@ function ServiceForm({
   const [comunas, setComunas] = useState<string[]>(editing?.comunas ?? []);
   const [description, setDescription] = useState(editing?.descripcion ?? '');
   const [officialPrice, setOfficialPrice] = useState(
-    editing?.precio !== undefined ? String(editing.precio) : '',
+    editing?.precio !== undefined && editing.precio > 0 ? String(editing.precio) : '',
   );
   const [offerActive, setOfferActive] = useState(Boolean(editing?.oferta));
   const [offerPrice, setOfferPrice] = useState(
@@ -114,11 +116,12 @@ function ServiceForm({
         !duration ||
         !comunas.length ||
         !images.length ||
+        officialPrice.trim() === '' ||
         !Number.isFinite(numericPrice) ||
         numericPrice <= 0
       ) {
         setFormError(
-          'Completa descripción, duración, comunas de cobertura, imagen y precio positivo.',
+          'Completa descripción, duración, comunas, imagen y un precio mayor que cero.',
         );
         return;
       }
@@ -183,7 +186,7 @@ function ServiceForm({
   return (
     <>
       {!editing && (
-        <View style={styles.typeSwitchRow}>
+        <View style={uiStyles.buttonRow}>
           <ActionButton
             label="Producto"
             variant="outline"
@@ -233,20 +236,14 @@ function ServiceForm({
           {MODALITIES.map((item) => {
             const active = modality === item.label;
             return (
-              <Pressable
+              <ChoiceChip
                 key={item.label}
+                label={item.label}
+                selected={active}
                 onPress={() => setModality(item.label)}
-                style={[styles.modalityBtn, active && styles.modalityBtnActive]}
-              >
-                <Ionicons
-                  name={item.icon}
-                  size={16}
-                  color={active ? '#FFFFFF' : palette.primary}
-                />
-                <Text style={[styles.modalityText, active && { color: '#FFFFFF' }]}>
-                  {item.label}
-                </Text>
-              </Pressable>
+                icon={item.icon}
+                style={{ flex: 1, paddingHorizontal: 6 }}
+              />
             );
           })}
         </View>
@@ -275,7 +272,10 @@ function ServiceForm({
         <Field
           label="Precio oficial (CLP) *"
           value={officialPrice}
-          onChangeText={setOfficialPrice}
+          onChangeText={(value) => {
+            const normalized = normalizePositiveIntegerText(value);
+            if (normalized !== null) setOfficialPrice(normalized);
+          }}
           keyboardType="numeric"
           placeholder="Ej: 24990"
         />
@@ -353,7 +353,7 @@ function ServiceForm({
 
       {formError ? <Text style={uiStyles.errorText}>{formError}</Text> : null}
 
-      <View style={styles.typeSwitchRow}>
+      <View style={uiStyles.buttonRow}>
         <ActionButton
           label="Guardar borrador"
           variant="outline"
@@ -423,10 +423,6 @@ export function PublishServiceScreen() {
 }
 
 const styles = StyleSheet.create({
-  typeSwitchRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
   twoCol: {
     flexDirection: 'row',
     gap: 10,
@@ -434,27 +430,6 @@ const styles = StyleSheet.create({
   modalityRow: {
     flexDirection: 'row',
     gap: 8,
-  },
-  modalityBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    borderRadius: 11,
-    borderWidth: 1,
-    borderColor: palette.primary,
-    backgroundColor: palette.surface,
-  },
-  modalityBtnActive: {
-    backgroundColor: palette.primary,
-  },
-  modalityText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: palette.primary,
   },
   switchRow: {
     flexDirection: 'row',

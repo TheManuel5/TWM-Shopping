@@ -7,6 +7,7 @@ import type { CatalogItem, ProductVariant } from './types';
 import {
   ActionButton,
   Card,
+  ChoiceChip,
   Field,
   ImageGalleryPicker,
   MultiPickerModal,
@@ -18,7 +19,13 @@ import {
   styles as uiStyles,
 } from './ui';
 import { useSellerState } from './useSellerState';
-import { dateKey, flattenCategoryNamesByType, validateOffer, validateVariants } from './validation';
+import {
+  dateKey,
+  flattenCategoryNamesByType,
+  isNonNegativeIntegerText,
+  validateOffer,
+  validateVariants,
+} from './validation';
 
 const BRANDS = [
   { label: 'URBAN', value: 'URBAN' },
@@ -99,7 +106,9 @@ function ProductForm({
   const [brand, setBrand] = useState(editing?.marca || 'URBAN');
   const [material, setMaterial] = useState(editing?.material || 'Textil');
   const [sizeBase, setSizeBase] = useState(editing?.tamano ?? editing?.talla ?? '');
-  const [weight, setWeight] = useState(String(editing?.peso || 500));
+  const [weight, setWeight] = useState(
+    editing?.peso !== undefined ? String(editing.peso) : '500',
+  );
   const [selectedColor, setSelectedColor] = useState(editing?.color || 'Negro');
   const [description, setDescription] = useState(editing?.descripcion ?? '');
   const [images, setImages] = useState<string[]>(() => initialImages(editing));
@@ -170,12 +179,17 @@ function ProductForm({
         setFormError('Completa material, tamaño, descripción y al menos una imagen.');
         return;
       }
-      if (
-        ![numericPrice, numericWeight, numericW, numericH, numericD].every(
-          (val) => Number.isFinite(val) && val > 0,
-        )
-      ) {
-        setFormError('Precio regular, peso y dimensiones deben ser mayores que cero.');
+      const validPrice =
+        regularPrice.trim() !== '' && Number.isFinite(numericPrice) && numericPrice >= 0;
+      const validWeight =
+        weight.trim() !== '' && Number.isFinite(numericWeight) && numericWeight >= 0;
+      const validDimensions = [numericW, numericH, numericD].every(
+        (value) => Number.isFinite(value) && value > 0,
+      );
+      if (!validPrice || !validWeight || !validDimensions) {
+        setFormError(
+          'El precio y el peso deben ser mayores o iguales que cero; las dimensiones deben ser mayores que cero.',
+        );
         return;
       }
       const variantError = validateVariants(variants);
@@ -202,7 +216,10 @@ function ProductForm({
       sku: variant.sku.trim() || `SKU-${Date.now()}`,
       size: variant.size.trim() || sizeBase.trim() || 'Única',
       color: variant.color.trim() || selectedColor || 'Negro',
-      price: Math.max(1, Number(variant.price) || numericPrice || 1),
+      price: Math.max(
+        0,
+        Number(variant.price) || (regularPrice.trim() ? numericPrice : 1),
+      ),
       stock: Math.max(0, Math.floor(Number(variant.stock) || 0)),
     }));
 
@@ -215,12 +232,15 @@ function ProductForm({
       categoria: category,
       marca: brand,
       material,
-      peso: Math.max(1, numericWeight || 500),
+      peso: weight.trim() ? Math.max(0, numericWeight) : 500,
       tamano: sizeBase.trim(),
       talla: normalizedVariants[0]?.size || sizeBase.trim(),
       color: selectedColor,
       descripcion: description.trim(),
-      precio: Math.max(0, numericPrice || normalizedVariants[0]?.price || 0),
+      precio: Math.max(
+        0,
+        regularPrice.trim() ? numericPrice : normalizedVariants[0]?.price || 0,
+      ),
       stock: normalizedVariants.reduce((sum, v) => sum + v.stock, 0),
       variantes: normalizedVariants,
       imagen: images[0] || '/catalog/placeholder.svg',
@@ -263,7 +283,7 @@ function ProductForm({
   return (
     <>
       {!editing && (
-        <View style={styles.typeSwitchRow}>
+        <View style={uiStyles.buttonRow}>
           <ActionButton label="Producto" onPress={() => {}} style={{ flex: 1 }} />
           <ActionButton
             label="Servicio"
@@ -320,7 +340,9 @@ function ProductForm({
             <Field
               label="Peso (g) *"
               value={weight}
-              onChangeText={setWeight}
+              onChangeText={(value) => {
+                if (isNonNegativeIntegerText(value)) setWeight(value);
+              }}
               keyboardType="numeric"
             />
           </View>
@@ -331,19 +353,13 @@ function ProductForm({
           {COLOR_OPTIONS.map((color) => {
             const active = selectedColor === color.name;
             return (
-              <Pressable
+              <ChoiceChip
                 key={color.name}
+                label={color.name}
+                selected={active}
                 onPress={() => setSelectedColor(color.name)}
-                style={[styles.colorPill, active && styles.colorPillActive]}
-              >
-                <View
-                  style={[
-                    styles.swatch,
-                    { backgroundColor: color.hex, borderColor: palette.border },
-                  ]}
-                />
-                <Text style={styles.colorText}>{color.name}</Text>
-              </Pressable>
+                swatch={color.hex}
+              />
             );
           })}
         </View>
@@ -418,9 +434,11 @@ function ProductForm({
                 <Field
                   label="Precio (CLP) *"
                   value={String(variant.price || '')}
-                  onChangeText={(val) =>
-                    updateVariant(idx, 'price', Math.max(0, Number(val) || 0))
-                  }
+                  onChangeText={(value) => {
+                    if (isNonNegativeIntegerText(value)) {
+                      updateVariant(idx, 'price', Number(value) || 0);
+                    }
+                  }}
                   keyboardType="numeric"
                 />
               </View>
@@ -444,7 +462,9 @@ function ProductForm({
         <Field
           label="Precio regular (CLP) *"
           value={regularPrice}
-          onChangeText={setRegularPrice}
+          onChangeText={(value) => {
+            if (isNonNegativeIntegerText(value)) setRegularPrice(value);
+          }}
           keyboardType="numeric"
           placeholder="Ej: 29990"
         />
@@ -531,7 +551,7 @@ function ProductForm({
 
       {formError ? <Text style={uiStyles.errorText}>{formError}</Text> : null}
 
-      <View style={styles.submitRow}>
+      <View style={uiStyles.buttonRow}>
         <ActionButton
           label="Guardar borrador"
           variant="outline"
@@ -600,10 +620,6 @@ export function PublishProductScreen() {
 }
 
 const styles = StyleSheet.create({
-  typeSwitchRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
   twoCol: {
     flexDirection: 'row',
     gap: 10,
@@ -613,32 +629,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
     marginBottom: 4,
-  },
-  colorPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: palette.border,
-    backgroundColor: palette.surface,
-  },
-  colorPillActive: {
-    borderColor: palette.primary,
-    backgroundColor: palette.primarySoft,
-  },
-  swatch: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 1,
-  },
-  colorText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: palette.ink,
   },
   variantBox: {
     borderWidth: 1,
@@ -666,9 +656,5 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 12,
     gap: 12,
-  },
-  submitRow: {
-    flexDirection: 'row',
-    gap: 10,
   },
 });

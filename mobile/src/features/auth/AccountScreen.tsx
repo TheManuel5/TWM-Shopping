@@ -3,18 +3,17 @@ import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors as c } from '@/theme/shopping';
 import { useAuth } from './AuthProvider';
 import { BackendUrlCard } from './BackendUrlCard';
+import PasswordChangeModal from './PasswordChangeModal';
 
 export default function AccountScreen() {
   const {
@@ -23,7 +22,6 @@ export default function AccountScreen() {
     error,
     refreshSession,
     signOut,
-    updatePassword,
   } = useAuth();
 
   const [verifyingMe, setVerifyingMe] = useState(false);
@@ -31,11 +29,6 @@ export default function AccountScreen() {
   const [loggingOut, setLoggingOut] = useState(false);
 
   const [pwdModal, setPwdModal] = useState(false);
-  const [currentPwd, setCurrentPwd] = useState('');
-  const [nextPwd, setNextPwd] = useState('');
-  const [pwdBusy, setPwdBusy] = useState(false);
-  const [pwdError, setPwdError] = useState('');
-  const [pwdSuccess, setPwdSuccess] = useState('');
 
   async function handleVerifyMe() {
     setVerifyingMe(true);
@@ -63,29 +56,6 @@ export default function AccountScreen() {
       );
     } finally {
       setLoggingOut(false);
-    }
-  }
-
-  async function handleChangePassword() {
-    setPwdError('');
-    setPwdSuccess('');
-    if (!currentPwd || nextPwd.length < 8) {
-      setPwdError('Ingresa tu contraseña actual y una nueva de al menos 8 caracteres.');
-      return;
-    }
-    setPwdBusy(true);
-    try {
-      await updatePassword({ current: currentPwd, next: nextPwd });
-      setCurrentPwd('');
-      setNextPwd('');
-      setPwdSuccess('Contraseña actualizada correctamente.');
-      setTimeout(() => setPwdModal(false), 700);
-    } catch (cause) {
-      setPwdError(
-        cause instanceof Error ? cause.message : 'No se pudo cambiar la contraseña.',
-      );
-    } finally {
-      setPwdBusy(false);
     }
   }
 
@@ -311,8 +281,6 @@ export default function AccountScreen() {
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
-                  setPwdError('');
-                  setPwdSuccess('');
                   setPwdModal(true);
                 }}
                 style={({ pressed }) => [styles.outlineBtn, pressed && styles.disabled]}
@@ -401,70 +369,7 @@ export default function AccountScreen() {
         )}
       </ScrollView>
 
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setPwdModal(false)}
-        transparent
-        visible={pwdModal}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Cambiar contraseña</Text>
-              <Pressable onPress={() => setPwdModal(false)} hitSlop={10}>
-                <Ionicons name="close" size={22} color={c.ink} />
-              </Pressable>
-            </View>
-
-            <TextInput
-              accessibilityLabel="Contraseña actual"
-              autoCapitalize="none"
-              onChangeText={setCurrentPwd}
-              placeholder="Contraseña actual"
-              placeholderTextColor={c.muted}
-              secureTextEntry
-              style={styles.modalInput}
-              value={currentPwd}
-            />
-            <TextInput
-              accessibilityLabel="Nueva contraseña"
-              autoCapitalize="none"
-              onChangeText={setNextPwd}
-              placeholder="Nueva contraseña (mínimo 8 caracteres)"
-              placeholderTextColor={c.muted}
-              secureTextEntry
-              style={styles.modalInput}
-              value={nextPwd}
-            />
-
-            {pwdError ? (
-              <Text style={{ color: c.danger, fontSize: 13, fontWeight: '600' }}>
-                {pwdError}
-              </Text>
-            ) : null}
-            {pwdSuccess ? (
-              <Text style={{ color: c.success, fontSize: 13, fontWeight: '600' }}>
-                {pwdSuccess}
-              </Text>
-            ) : null}
-
-            <Pressable
-              disabled={pwdBusy}
-              onPress={handleChangePassword}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                (pressed || pwdBusy) && styles.disabled,
-              ]}
-            >
-              {pwdBusy ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={styles.primaryBtnText}>Guardar contraseña</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+      <PasswordChangeModal visible={pwdModal} onClose={() => setPwdModal(false)} />
     </SafeAreaView>
   );
 }
@@ -676,36 +581,5 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.55,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(3, 12, 46, 0.45)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    gap: 12,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  modalTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: c.ink,
-  },
-  modalInput: {
-    height: 48,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#DCE2EE',
-    paddingHorizontal: 14,
-    fontSize: 14,
-    color: c.ink,
   },
 });

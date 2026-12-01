@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import {
+    ActivityIndicator,
+    KeyboardAvoidingView,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Header } from '@/components/shopping/ui';
 
@@ -58,17 +66,35 @@ export function Screen({
     title,
     subtitle = 'Shopping',
     children,
+    footer,
 }: {
     title: string;
     subtitle?: string;
     children: ReactNode;
+    footer?: ReactNode;
 }) {
     return (
-        <SafeAreaView edges={['top']} style={styles.screen}>
+        <SafeAreaView edges={footer ? ['top', 'bottom'] : ['top']} style={styles.screen}>
             <Header title={title} subtitle={subtitle} back />
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-                {children}
-            </ScrollView>
+            {footer ? (
+                <KeyboardAvoidingView
+                    style={{ flex: 1 }}
+                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                >
+                    <ScrollView
+                        style={{ flex: 1 }}
+                        contentContainerStyle={styles.content}
+                        keyboardShouldPersistTaps="handled"
+                    >
+                        {children}
+                    </ScrollView>
+                    {footer}
+                </KeyboardAvoidingView>
+            ) : (
+                <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+                    {children}
+                </ScrollView>
+            )}
         </SafeAreaView>
     );
 }

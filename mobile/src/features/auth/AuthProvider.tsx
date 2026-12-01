@@ -32,10 +32,13 @@ import {
 configureCatalogTransport(apiRequest);
 
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
+export type AccountMode = 'Comprador' | 'Vendedor';
 
 interface AuthContextValue {
   status: AuthStatus;
   user: UserProfile | null;
+  accountMode: AccountMode;
+  setAccountMode: (mode: AccountMode) => void;
   error: string;
   backendUrl: string;
   refreshSession: () => Promise<UserProfile | null>;
@@ -53,6 +56,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [accountMode, setAccountMode] = useState<AccountMode>('Comprador');
   const [error, setError] = useState('');
   const [backendUrl, setBackendUrl] = useState(() => getApiBaseUrl());
   const catalogRefreshRef = useRef<(() => Promise<void>) | null>(null);
@@ -84,11 +88,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (requestIdRef.current !== reqId) return null;
       if (cause instanceof ApiError && cause.status === 401) {
         setUser(null);
+        setAccountMode('Comprador');
         setStatus('unauthenticated');
         setError('');
         return null;
       }
       setUser(null);
+      setAccountMode('Comprador');
       setStatus('unauthenticated');
       setError(
         cause instanceof Error
@@ -112,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch((cause) => {
         if (!active || requestIdRef.current !== reqId) return;
         setUser(null);
+        setAccountMode('Comprador');
         setStatus('unauthenticated');
         if (cause instanceof ApiError && cause.status === 401) {
           setError('');
@@ -134,6 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     const unsubUnauthorized = subscribeUnauthorized(() => {
       setUser(null);
+      setAccountMode('Comprador');
       setStatus('unauthenticated');
       setError('Tu sesión expiró. Inicia sesión nuevamente.');
       void refreshCatalogQuietly();
@@ -148,6 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (payload: LoginPayload): Promise<UserProfile> => {
       const profile = await loginApi(payload);
       setUser(profile);
+      setAccountMode('Comprador');
       setStatus('authenticated');
       setError('');
       await refreshCatalogQuietly();
@@ -166,6 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           remember: true,
         });
         setUser(loggedIn);
+        setAccountMode('Comprador');
         setStatus('authenticated');
         setError('');
         await refreshCatalogQuietly();
@@ -186,6 +196,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     } finally {
       setUser(null);
+      setAccountMode('Comprador');
       setStatus('unauthenticated');
       setError('');
       await refreshCatalogQuietly();
@@ -219,6 +230,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       status,
       user,
+      accountMode,
+      setAccountMode,
       error,
       backendUrl,
       refreshSession,
@@ -232,6 +245,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [
       backendUrl,
+      accountMode,
       error,
       refreshSession,
       registerCatalogRefresh,
@@ -239,6 +253,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn,
       signOut,
       signUp,
+      setAccountMode,
       status,
       updateBackendUrl,
       updatePassword,

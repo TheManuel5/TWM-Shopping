@@ -11,6 +11,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { BackendUrlCard } from '@/features/auth/BackendUrlCard';
+import PasswordChangeModal from '@/features/auth/PasswordChangeModal';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useCatalog } from '@/features/catalog/CatalogProvider';
 import type { Listing } from '@/features/catalog/types';
@@ -85,10 +87,6 @@ export interface PurchasesScreenProps {
 const purple = '#5B32EC';
 const muted = '#77768A';
 
-function money(amount: number) {
-  return `$${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 }).format(amount)}`;
-}
-
 function getErrorMessage(cause: unknown, fallback: string): string {
   if (cause instanceof Error && cause.message) return cause.message;
   return fallback;
@@ -100,7 +98,7 @@ export default function PurchasesScreen({
   incomingSku,
   incomingQuantity,
 }: PurchasesScreenProps) {
-  const { user, refreshSession } = useAuth();
+  const { user, refreshSession, signOut, accountMode, setAccountMode } = useAuth();
   const { refresh: refreshCatalog } = useCatalog();
   const userRut = user?.rut ?? '';
 
@@ -126,7 +124,6 @@ export default function PurchasesScreen({
   });
   const [userPhones, setUserPhones] = useState<string[]>([]);
 
-  const [accountMode, setAccountMode] = useState<'Comprador' | 'Vendedor'>('Comprador');
   const [fullName, setFullName] = useState(user?.nombre ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
   const [syncedUserKey, setSyncedUserKey] = useState(`${user?.rut ?? ''}|${user?.nombre ?? ''}|${user?.email ?? ''}`);
@@ -146,6 +143,7 @@ export default function PurchasesScreen({
   const [lastOrderId, setLastOrderId] = useState('');
   const [quoteRequestError, setQuoteRequestError] = useState<string | null>(null);
   const [savingNotice, setSavingNotice] = useState<string | null>(null);
+  const [passwordModalVisible, setPasswordModalVisible] = useState(false);
 
   const incomingHandledRef = useRef<string>('');
   const checkoutRequestIdRef = useRef<string>(generateRequestId());
@@ -735,19 +733,36 @@ export default function PurchasesScreen({
 
   const displayName = fullName.trim() || user?.nombre || 'Usuario';
   const displayEmail = email.trim() || user?.email || '';
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+    } catch (cause) {
+      Alert.alert('No se pudo cerrar sesión', getErrorMessage(cause, 'Inténtalo nuevamente.'));
+    }
+  };
 
   const homeScreen = (
     <View style={styles.homeScreen}>
       <View style={styles.welcomeCard}>
+        {accountMode === 'Vendedor' ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Volver a modo comprador"
+            onPress={() => setAccountMode('Comprador')}
+            style={styles.sellerBackButton}
+          >
+            <MaterialIcons name="arrow-back" size={22} color="#FFFFFF" />
+          </Pressable>
+        ) : null}
         <View style={{ flex: 1 }}>
           <View style={styles.accountIdentity}>
             <MaterialIcons name="shopping-bag" size={15} color="#E5DEFF" />
             <AppText style={styles.accountEyebrow}>
-              {`Mi cuenta · ${userRut}`}
+              {accountMode === 'Vendedor' ? 'Panel de vendedor' : `Mi cuenta · ${userRut}`}
             </AppText>
           </View>
           <AppText style={styles.welcomeTitle} numberOfLines={1}>
-            {`Hola, ${displayName}`}
+            {accountMode === 'Vendedor' ? 'Panel de control' : `Hola, ${displayName}`}
           </AppText>
           <AppText style={styles.welcomeCopy}>
             {accountMode === 'Vendedor'
@@ -755,18 +770,6 @@ export default function PurchasesScreen({
               : 'Tu espacio de compra · Shopping'}
           </AppText>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Abrir carrito"
-          onPress={() => setScreen('cart')}
-          style={styles.cartButton}>
-          <MaterialIcons name="shopping-cart" size={21} color="#FFFFFF" />
-          <View style={styles.cartBadge}>
-            <AppText style={styles.cartBadgeText}>
-              {cart.reduce((sum, item) => sum + item.quantity, 0)}
-            </AppText>
-          </View>
-        </Pressable>
       </View>
       <ScrollView
         contentContainerStyle={styles.homeContent}
@@ -794,7 +797,6 @@ export default function PurchasesScreen({
             pendingOrdersCount={sellerPendingOrders}
             activeListingsCount={sellerListingsCount}
             pendingQuotesCount={sellerPendingQuotes}
-            onSwitchToBuyer={() => setAccountMode('Comprador')}
           />
         ) : (
           <>
@@ -808,11 +810,6 @@ export default function PurchasesScreen({
                 label="Favoritos"
                 value={favorites.length}
                 onPress={() => setScreen('favorites')}
-              />
-              <DashboardStat
-                label="En el carrito"
-                value={cart.length}
-                onPress={() => setScreen('cart')}
               />
             </View>
             <SectionTitle title="Mis compras" />
@@ -849,12 +846,6 @@ export default function PurchasesScreen({
                 onPress={() => setScreen('favorites')}
               />
               <MenuRow
-                icon="shopping-cart"
-                label="Mi carrito"
-                detail={`${cart.length} artículos · ${money(cart.reduce((sum, item) => sum + item.price * item.quantity, 0))}`}
-                onPress={() => setScreen('cart')}
-              />
-              <MenuRow
                 icon="location-on"
                 label="Mis direcciones"
                 detail={`${addresses.length} direcciones registradas`}
@@ -864,6 +855,41 @@ export default function PurchasesScreen({
             </View>
           </>
         )}
+        <SectionTitle title="Mi cuenta" />
+        <View style={styles.menuCard}>
+          <MenuRow
+            icon="chat"
+            label="Mensajes"
+            detail="Consulta y responde tus conversaciones"
+            onPress={() => router.push('/mensajes')}
+          />
+          <MenuRow
+            icon="lock"
+            label="Seguridad"
+            detail="Cambia la contraseña de tu cuenta"
+            onPress={() => setPasswordModalVisible(true)}
+          />
+          {(user?.canSell || user?.canAdmin) && (
+            <MenuRow
+              icon="local-shipping"
+              label="Despachos y tarifas"
+              detail="Gestiona entregas y tarifas de envío"
+              onPress={() => router.push('/despachos')}
+            />
+          )}
+          <MenuRow
+            icon="logout"
+            label="Cerrar sesión"
+            detail="Salir de tu cuenta de Shopping"
+            onPress={() => void handleSignOut()}
+            last
+          />
+        </View>
+        <BackendUrlCard />
+        <PasswordChangeModal
+          visible={passwordModalVisible}
+          onClose={() => setPasswordModalVisible(false)}
+        />
       </ScrollView>
     </View>
   );
@@ -1102,32 +1128,20 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 19,
     borderBottomRightRadius: 19,
   },
+  sellerBackButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+  },
   accountIdentity: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 4 },
   accountEyebrow: { color: '#E5DEFF', fontSize: purchaseTextScale.caption, fontWeight: '600' },
   welcomeTitle: { color: '#FFFFFF', fontSize: purchaseTextScale.pageTitle, fontWeight: '800' },
   welcomeCopy: { color: '#E5DEFF', fontSize: purchaseTextScale.subtitle, marginTop: 2 },
-  cartButton: {
-    width: 43,
-    height: 43,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.18)',
-  },
-  cartBadge: {
-    position: 'absolute',
-    top: -5,
-    right: -5,
-    minWidth: 18,
-    height: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 10,
-    backgroundColor: '#E94F72',
-    borderWidth: 1.5,
-    borderColor: purple,
-  },
-  cartBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
   homeContent: { padding: 17, gap: 12, paddingBottom: 28 },
   profileCard: {
     minHeight: 67,

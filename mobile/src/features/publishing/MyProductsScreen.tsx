@@ -114,7 +114,7 @@ export function MyProductsScreen() {
         <Pressable
           accessibilityLabel="Agregar producto"
           onPress={() => router.push('/vendedor/publicar-producto' as never)}
-          style={styles.addBtn}
+          style={({ pressed }) => [styles.addBtn, pressed && styles.addBtnPressed]}
         >
           <Ionicons name="add" size={22} color="#FFFFFF" />
         </Pressable>
@@ -132,10 +132,11 @@ export function MyProductsScreen() {
           />
         </View>
 
-        <View style={styles.quickCreateRow}>
+        <View style={uiStyles.buttonRow}>
           <ActionButton
             label="Nuevo producto"
             icon="cube-outline"
+            variant="outline"
             onPress={() => router.push('/vendedor/publicar-producto' as never)}
             style={{ flex: 1 }}
           />
@@ -157,34 +158,46 @@ export function MyProductsScreen() {
           placeholder="Buscar por nombre, categoría o descripción..."
         />
 
-        <FilterChips
-          options={['Todos', 'Producto', 'Servicio']}
-          selected={typeFilter}
-          onSelect={(val) => {
-            setTypeFilter(val as 'Todos' | 'Producto' | 'Servicio');
-            setVisibleCount(20);
-          }}
-        />
+        <Card style={styles.filtersCard}>
+          <Text style={styles.filtersTitle}>Filtrar publicaciones</Text>
+          <View style={styles.filterGroup}>
+            <Text style={styles.filterLabel}>Tipo</Text>
+            <FilterChips
+              options={['Todos', 'Producto', 'Servicio']}
+              selected={typeFilter}
+              onSelect={(val) => {
+                setTypeFilter(val as 'Todos' | 'Producto' | 'Servicio');
+                setVisibleCount(20);
+              }}
+            />
+          </View>
 
-        <FilterChips
-          options={['Todos', 'Publicado', 'Borrador']}
-          selected={statusFilter}
-          onSelect={(val) => {
-            setStatusFilter(val as 'Todos' | 'Publicado' | 'Borrador');
-            setVisibleCount(20);
-          }}
-        />
+          <View style={styles.filterGroup}>
+            <Text style={styles.filterLabel}>Estado</Text>
+            <FilterChips
+              options={['Todos', 'Publicado', 'Borrador']}
+              selected={statusFilter}
+              onSelect={(val) => {
+                setStatusFilter(val as 'Todos' | 'Publicado' | 'Borrador');
+                setVisibleCount(20);
+              }}
+            />
+          </View>
 
-        {categories.length > 2 && (
-          <FilterChips
-            options={categories}
-            selected={categoryFilter}
-            onSelect={(val) => {
-              setCategoryFilter(val);
-              setVisibleCount(20);
-            }}
-          />
-        )}
+          {categories.length > 2 && (
+            <View style={styles.filterGroup}>
+              <Text style={styles.filterLabel}>Categoría</Text>
+              <FilterChips
+                options={categories}
+                selected={categoryFilter}
+                onSelect={(val) => {
+                  setCategoryFilter(val);
+                  setVisibleCount(20);
+                }}
+              />
+            </View>
+          )}
+        </Card>
 
         {actionError ? <Text style={uiStyles.errorText}>{actionError}</Text> : null}
 
@@ -270,7 +283,7 @@ export function MyProductsScreen() {
                   <ActionButton
                     label="Eliminar"
                     icon="trash-outline"
-                    variant="danger"
+                    variant="dangerOutline"
                     loading={busyId === item.id}
                     disabled={Boolean(busyId)}
                     onPress={() => confirmDelete(item)}
@@ -296,16 +309,34 @@ export function MyProductsScreen() {
 
 const styles = StyleSheet.create({
   addBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: palette.primary,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quickCreateRow: {
-    flexDirection: 'row',
+  addBtnPressed: {
+    opacity: 0.85,
+  },
+  filtersCard: {
     gap: 10,
+    padding: 12,
+  },
+  filtersTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: palette.ink,
+  },
+  filterGroup: {
+    gap: 4,
+  },
+  filterLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: palette.muted,
   },
   countText: {
     fontSize: 12,

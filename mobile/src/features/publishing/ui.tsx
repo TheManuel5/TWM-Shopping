@@ -67,7 +67,7 @@ export function ScreenShell({
               onPress={() => router.back()}
               style={styles.iconBtn}
             >
-              <Ionicons name="arrow-back" size={20} color={palette.ink} />
+              <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
             </Pressable>
           )}
           <View style={styles.headerTitleWrap}>
@@ -75,7 +75,7 @@ export function ScreenShell({
               {title}
             </Text>
             {subtitle ? (
-              <Text style={styles.headerSubtitle} numberOfLines={2}>
+              <Text style={styles.headerSubtitle} numberOfLines={1}>
                 {subtitle}
               </Text>
             ) : null}
@@ -85,7 +85,7 @@ export function ScreenShell({
       </View>
 
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
+        style={styles.body}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
@@ -203,7 +203,7 @@ export function ActionButton({
 }: {
   label: string;
   onPress: () => void;
-  variant?: 'primary' | 'outline' | 'danger' | 'ghost';
+  variant?: 'primary' | 'outline' | 'danger' | 'dangerOutline' | 'ghost';
   icon?: keyof typeof Ionicons.glyphMap;
   disabled?: boolean;
   loading?: boolean;
@@ -215,12 +215,22 @@ export function ActionButton({
       ? palette.primary
       : variant === 'danger'
         ? palette.danger
-        : variant === 'outline'
+        : variant === 'outline' || variant === 'dangerOutline'
           ? palette.surface
           : 'transparent';
   const fg =
-    variant === 'primary' || variant === 'danger' ? '#FFFFFF' : palette.primary;
-  const border = variant === 'outline' ? palette.primary : 'transparent';
+    variant === 'primary' || variant === 'danger'
+      ? '#FFFFFF'
+      : variant === 'dangerOutline'
+        ? palette.danger
+        : palette.primary;
+  const outlined = variant === 'outline' || variant === 'dangerOutline';
+  const border =
+    variant === 'outline'
+      ? palette.primary
+      : variant === 'dangerOutline'
+        ? palette.danger
+        : 'transparent';
 
   return (
     <Pressable
@@ -231,7 +241,7 @@ export function ActionButton({
         {
           backgroundColor: bg,
           borderColor: border,
-          borderWidth: variant === 'outline' ? 1 : 0,
+          borderWidth: outlined ? 1 : 0,
           opacity: isDisabled ? 0.55 : pressed ? 0.85 : 1,
         },
         style,
@@ -359,6 +369,50 @@ export function FilterChips({
         );
       })}
     </ScrollView>
+  );
+}
+
+export function ChoiceChip({
+  label,
+  selected,
+  onPress,
+  icon,
+  swatch,
+  style,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  icon?: keyof typeof Ionicons.glyphMap;
+  swatch?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[styles.choiceChip, selected && styles.choiceChipSelected, style]}
+    >
+      {icon ? (
+        <Ionicons
+          name={icon}
+          size={15}
+          color={selected ? palette.primary : palette.muted}
+        />
+      ) : null}
+      {swatch ? (
+        <View
+          style={[
+            styles.choiceSwatch,
+            { backgroundColor: swatch, borderColor: palette.border },
+          ]}
+        />
+      ) : null}
+      <Text style={[styles.choiceChipText, selected && styles.choiceChipTextSelected]}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -759,15 +813,20 @@ export const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: palette.background,
   },
+  body: {
+    flex: 1,
+    backgroundColor: palette.background,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: palette.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: palette.border,
+    minHeight: 103,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    backgroundColor: palette.primary,
+    borderBottomLeftRadius: 19,
+    borderBottomRightRadius: 19,
     gap: 12,
   },
   headerLeft: {
@@ -780,13 +839,13 @@ export const styles = StyleSheet.create({
     flex: 1,
   },
   headerTitle: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '800',
-    color: palette.ink,
+    color: '#FFFFFF',
   },
   headerSubtitle: {
     fontSize: 12,
-    color: palette.muted,
+    color: '#E5DEFF',
     marginTop: 1,
   },
   iconBtn: {
@@ -795,9 +854,9 @@ export const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: palette.background,
+    backgroundColor: 'rgba(255,255,255,0.18)',
     borderWidth: 1,
-    borderColor: palette.border,
+    borderColor: 'rgba(255,255,255,0.28)',
   },
   scrollContent: {
     padding: 16,
@@ -866,7 +925,8 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    paddingVertical: 11,
+    minHeight: 44,
+    paddingVertical: 10,
     paddingHorizontal: 16,
     borderRadius: 12,
   },
@@ -932,6 +992,41 @@ export const styles = StyleSheet.create({
   chipsRow: {
     gap: 8,
     paddingVertical: 2,
+  },
+  buttonRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  choiceChip: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: palette.border,
+    backgroundColor: palette.surface,
+  },
+  choiceChipSelected: {
+    borderColor: palette.primary,
+    backgroundColor: palette.primarySoft,
+  },
+  choiceChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: palette.ink,
+  },
+  choiceChipTextSelected: {
+    color: palette.primary,
+  },
+  choiceSwatch: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 1,
   },
   chip: {
     paddingHorizontal: 12,

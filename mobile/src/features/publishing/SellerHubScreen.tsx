@@ -1,18 +1,15 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useAuth } from '@/features/auth/AuthProvider';
 import {
   getApiBaseUrl,
   getSessionProfile,
-  loginWithRut,
-  logoutSession,
   setApiBaseUrl,
 } from './api';
-import type { UserProfile } from './types';
 import {
   ActionButton,
-  Badge,
   Card,
   Field,
   palette,
@@ -29,6 +26,12 @@ type ModuleRoute = {
 };
 
 const SELLER_ROUTES: ModuleRoute[] = [
+  {
+    title: 'Panel de control',
+    description: 'KPIs mensuales, gráfico de ventas diarias y alertas de tienda.',
+    route: '/vendedor/panel',
+    icon: 'bar-chart-outline',
+  },
   {
     title: 'Mis productos y servicios',
     description: 'Listado, búsqueda, filtros por categoría, edición y eliminación.',
@@ -53,12 +56,6 @@ const SELLER_ROUTES: ModuleRoute[] = [
     route: '/vendedor/inventario',
     icon: 'layers-outline',
   },
-  {
-    title: 'Panel de control',
-    description: 'KPIs mensuales, gráfico de ventas diarias y alertas de tienda.',
-    route: '/vendedor/panel',
-    icon: 'bar-chart-outline',
-  },
 ];
 
 const ADMIN_ROUTES: ModuleRoute[] = [
@@ -77,24 +74,19 @@ const ADMIN_ROUTES: ModuleRoute[] = [
 ];
 
 export function SellerHubScreen() {
+  const { signOut } = useAuth();
   const [apiUrl, setApiUrl] = useState(() => getApiBaseUrl());
   const [urlSaved, setUrlSaved] = useState('');
-  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [checking, setChecking] = useState(true);
   const [authError, setAuthError] = useState('');
-
-  const [rut, setRut] = useState('');
-  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
 
   const loadSession = useCallback(async () => {
     setChecking(true);
     setAuthError('');
     try {
-      const me = await getSessionProfile();
-      setProfile(me);
+      await getSessionProfile();
     } catch (cause) {
-      setProfile(null);
       const msg = cause instanceof Error ? cause.message : '';
       if (msg && !msg.includes('Inicia sesión')) {
         setAuthError(msg);
@@ -107,14 +99,11 @@ export function SellerHubScreen() {
   useEffect(() => {
     let active = true;
     getSessionProfile()
-      .then((me) => {
-        if (!active) return;
-        setProfile(me);
-        setAuthError('');
+      .then(() => {
+        if (active) setAuthError('');
       })
       .catch((cause) => {
         if (!active) return;
-        setProfile(null);
         const msg = cause instanceof Error ? cause.message : '';
         if (msg && !msg.includes('Inicia sesión')) {
           setAuthError(msg);
@@ -135,28 +124,19 @@ export function SellerHubScreen() {
     void loadSession();
   };
 
-  const handleLogin = async () => {
+  const handleLogout = async () => {
     if (busy) return;
     setBusy(true);
-    setAuthError('');
     try {
-      const me = await loginWithRut(rut.trim(), password);
-      setProfile(me);
-      setPassword('');
+      await signOut();
     } catch (cause) {
-      setAuthError(cause instanceof Error ? cause.message : 'No se pudo iniciar sesión.');
+      Alert.alert(
+        'No se pudo cerrar sesión',
+        cause instanceof Error ? cause.message : 'Inténtalo nuevamente.',
+      );
     } finally {
       setBusy(false);
-    }
-  };
-
-  const handleLogout = async () => {
-    setBusy(true);
-    try {
-      await logoutSession();
-      setProfile(null);
-    } finally {
-      setBusy(false);
+      router.replace('/cuenta');
     }
   };
 
@@ -179,89 +159,28 @@ export function SellerHubScreen() {
 
   return (
     <ScreenShell
-      title="Publicaciones y Administración"
-      subtitle="Módulo de Manuel · Shopping Mobile"
-      back={false}
+      title="Panel del vendedor"
+      subtitle="Gestión de tienda y operaciones"
+      right={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Cerrar sesión"
+          disabled={busy}
+          onPress={() => void handleLogout()}
+          style={({ pressed }) => [
+            styles.logoutButton,
+            (pressed || busy) && { opacity: 0.7 },
+          ]}
+        >
+          <Ionicons name="log-out-outline" size={20} color="#FFFFFF" />
+        </Pressable>
+      }
       refreshing={checking}
       onRefresh={loadSession}
     >
-      <Card>
-        <SectionTitle
-          title="Conexión con backend (.NET)"
-          subtitle="Para Expo Go en celular usa la IP local de tu PC (ej: http://192.168.1.50:5156/api)"
-        />
-        <Field
-          label="URL base de la API"
-          value={apiUrl}
-          onChangeText={setApiUrl}
-          autoCapitalize="none"
-          placeholder="http://192.168.1.50:5156/api"
-        />
-        <ActionButton label="Aplicar URL y probar conexión" variant="outline" onPress={handleSaveApi} />
-        {urlSaved ? <Text style={styles.okText}>{urlSaved}</Text> : null}
-      </Card>
+      {authError ? <Text style={uiStyles.errorText}>{authError}</Text> : null}
 
-      <Card>
-        <SectionTitle
-          title="Sesión actual"
-          right={
-            profile ? (
-              <Badge
-                label={profile.canAdmin ? 'Admin' : profile.canSell ? 'Vendedor' : 'Comprador'}
-                tone={profile.canAdmin ? 'primary' : profile.canSell ? 'success' : 'neutral'}
-              />
-            ) : (
-              <Badge label="Sin sesión" tone="neutral" />
-            )
-          }
-        />
-
-        {profile ? (
-          <View style={{ gap: 8 }}>
-            <Text style={styles.profileName}>{profile.nombre}</Text>
-            <Text style={uiStyles.hintText}>
-              RUT: {profile.rut} · {profile.email}
-            </Text>
-            <View style={styles.permRow}>
-              {profile.canSell && <Badge label="Permiso Vendedor" tone="success" />}
-              {profile.canAdmin && <Badge label="Permiso Admin" tone="primary" />}
-              {profile.canBuy && <Badge label="Permiso Comprador" tone="neutral" />}
-            </View>
-            <ActionButton
-              label="Cerrar sesión"
-              variant="outline"
-              loading={busy}
-              onPress={handleLogout}
-            />
-          </View>
-        ) : (
-          <View style={{ gap: 8 }}>
-            <Field
-              label="RUT"
-              value={rut}
-              onChangeText={setRut}
-              autoCapitalize="characters"
-              placeholder="12345678-9"
-            />
-            <Field
-              label="Contraseña"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              autoCapitalize="none"
-            />
-            {authError ? <Text style={uiStyles.errorText}>{authError}</Text> : null}
-            <ActionButton
-              label="Iniciar sesión para probar módulo"
-              icon="log-in-outline"
-              loading={busy}
-              onPress={handleLogin}
-            />
-          </View>
-        )}
-      </Card>
-
-      <SectionTitle title="Publicaciones del vendedor" />
+      <SectionTitle title="Accesos del vendedor" />
       {SELLER_ROUTES.map(renderTile)}
 
       <SectionTitle
@@ -269,25 +188,42 @@ export function SellerHubScreen() {
         subtitle="Gestión de usuarios y empresas según permisos"
       />
       {ADMIN_ROUTES.map(renderTile)}
+
+      <Card>
+        <SectionTitle title="Conexión con backend (.NET)" />
+        <Field
+          label="URL base de la API"
+          value={apiUrl}
+          onChangeText={setApiUrl}
+          autoCapitalize="none"
+          placeholder="http://192.168.1.50:5156/api"
+        />
+        <ActionButton
+          label="Aplicar URL y probar conexión"
+          variant="outline"
+          onPress={handleSaveApi}
+        />
+        {urlSaved ? <Text style={styles.okText}>{urlSaved}</Text> : null}
+      </Card>
     </ScreenShell>
   );
 }
 
 const styles = StyleSheet.create({
+  logoutButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   okText: {
     fontSize: 12,
     color: palette.success,
     fontWeight: '700',
-  },
-  profileName: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: palette.ink,
-  },
-  permRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
   },
   tile: {
     flexDirection: 'row',

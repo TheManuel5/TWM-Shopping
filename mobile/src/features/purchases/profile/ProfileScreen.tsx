@@ -472,7 +472,6 @@ export default function ProfileScreen({
           </View>
           <MaterialIcons name="chevron-right" size={21} color={muted} />
         </Pressable>
-
       </ScrollView>
 
       <View style={styles.footer}>

@@ -11,6 +11,15 @@ export const phonePattern = /^(?:\+?56[\s-]?[2-9](?:[\s-]?\d){8}|[2-9](?:[\s-]?\
 export const websitePattern = /^https?:\/\/[\w.-]+\.[a-z]{2,}/i;
 export const streetNumberPattern = /^(.*\S)\s+(\d+)(?:\s+.*)?$/;
 
+export function isNonNegativeIntegerText(value: string): boolean {
+  return /^\d*$/.test(value);
+}
+
+export function normalizePositiveIntegerText(value: string): string | null {
+  if (!/^\d*$/.test(value)) return null;
+  return value.replace(/^0+/, '');
+}
+
 export function cleanRut(value: string): string {
   return value.replace(/[.\s-]/g, '').toUpperCase();
 }
@@ -94,8 +103,8 @@ export function validateVariants(variants: ProductVariant[]): string {
     if (!Number.isInteger(Number(variant.stock)) || Number(variant.stock) < 0) {
       return 'El stock de cada variante debe ser un entero mayor o igual a cero.';
     }
-    if (!Number.isFinite(Number(variant.price)) || Number(variant.price) <= 0) {
-      return 'El precio de cada variante debe ser mayor que cero.';
+    if (!Number.isFinite(Number(variant.price)) || Number(variant.price) < 0) {
+      return 'El precio de cada variante debe ser mayor o igual que cero.';
     }
     if (skus.has(sku.toUpperCase())) {
       return 'No puedes repetir códigos SKU entre variantes.';
