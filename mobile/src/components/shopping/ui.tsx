@@ -71,7 +71,7 @@ export function Chip({
     </Pressable>
   );
 }
-export function SearchField(props: TextInputProps) {
+export function SearchField({ onSearch, ...props }: TextInputProps & { onSearch?: () => void }) {
   return (
     <View style={[s.search, s.headerContent]}>
       <Ionicons name="search-outline" color={c.muted} size={20} />
@@ -81,6 +81,11 @@ export function SearchField(props: TextInputProps) {
         {...props}
         style={s.input}
       />
+      {onSearch && (
+        <Pressable accessibilityRole="button" onPress={onSearch} style={s.searchButton}>
+          <Text style={s.searchButtonText}>Buscar</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -110,15 +115,17 @@ export function Header({
   back,
   search,
   onBack,
+  storefront,
 }: {
   title: string;
   subtitle?: string;
   back?: boolean;
   search?: ReactNode;
   onBack?: () => void;
+  storefront?: boolean;
 }) {
   return (
-    <View style={s.header}>
+    <View style={[s.header, storefront && s.storefront]}>
       <View style={[s.headerLine, s.headerContent]}>
         {back && (
           <Pressable
@@ -134,7 +141,7 @@ export function Header({
           </Pressable>
         )}
         {!back && (
-          <View style={s.logo}>
+          <View style={[s.logo, storefront && s.storefrontLogo]}>
             <Ionicons name="bag-handle-outline" size={25} color="white" />
           </View>
         )}
@@ -142,11 +149,22 @@ export function Header({
           {subtitle && <Text style={s.subtitle}>{subtitle}</Text>}
           <Text accessibilityRole="header" numberOfLines={2} style={s.headerTitle}>{title}</Text>
         </View>
+        {storefront && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Mis favoritos"
+            onPress={() => router.push({ pathname: "/purchases", params: { tab: "favorites" } })}
+            style={s.headerAction}
+          >
+            <Ionicons name="heart-outline" color="white" size={23} />
+          </Pressable>
+        )}
         {!back && <Pressable
           accessibilityRole="button"
           accessibilityLabel="Notificaciones"
           onPress={() => router.push("/notificaciones")}
-          hitSlop={12}
+          hitSlop={storefront ? undefined : 12}
+          style={storefront ? s.headerAction : undefined}
         >
           <Ionicons name="notifications-outline" color="white" size={22} />
         </Pressable>}
@@ -154,7 +172,8 @@ export function Header({
           accessibilityRole="button"
           accessibilityLabel="Carrito"
           onPress={() => router.push("/carrito")}
-          hitSlop={12}
+          hitSlop={storefront ? undefined : 12}
+          style={storefront ? s.headerAction : undefined}
         >
           <Ionicons name="cart-outline" color="white" size={24} />
         </Pressable>
@@ -163,9 +182,9 @@ export function Header({
     </View>
   );
 }
-export function Page({ children }: { children: ReactNode }) {
+export function Page({ children, storefront }: { children: ReactNode; storefront?: boolean }) {
   return (
-    <SafeAreaView edges={["top"]} style={s.page}>
+    <SafeAreaView edges={["top"]} style={[s.page, storefront && s.storefrontPage]}>
       {children}
     </SafeAreaView>
   );
@@ -219,6 +238,17 @@ export function ModuleEntry({
 }
 export const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: c.surface },
+  storefrontPage: { backgroundColor: c.ink },
+  storefront: {
+    backgroundColor: c.ink,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    borderBottomWidth: 3,
+    borderBottomColor: c.primary,
+    paddingHorizontal: 14,
+  },
+  storefrontLogo: { backgroundColor: c.primary },
+  headerAction: { width: 38, minHeight: 44, alignItems: "center", justifyContent: "center" },
   header: {
     backgroundColor: c.primary,
     padding: 18,
@@ -252,7 +282,12 @@ export const s = StyleSheet.create({
     borderColor: c.border,
     minHeight: 46,
   },
-  input: { flex: 1, paddingVertical: 11, color: c.ink, fontSize: 14 },
+  input: { flex: 1, minWidth: 0, paddingVertical: 11, color: c.ink, fontSize: 14 },
+  searchButton: {
+    backgroundColor: c.primary, borderRadius: 9, paddingHorizontal: 12,
+    minHeight: 36, justifyContent: "center",
+  },
+  searchButtonText: { color: c.surface, fontSize: 13, fontWeight: "800" },
   button: {
     backgroundColor: c.primary,
     borderRadius: 13,

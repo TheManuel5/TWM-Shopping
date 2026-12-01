@@ -17,14 +17,13 @@ import {
   buildCartItemFromListing,
   createQuoteInServer,
   fetchPurchasesState,
-  saveWishlistState,
 } from "@/features/purchases/services/purchasesApi";
 import { ApiError } from "@/services/api";
 import { colors as c, money } from "@/theme/shopping";
 import { useCatalog } from "./CatalogProvider";
 import { gallery } from "./images";
 import { discount } from "./model";
-import type { Listing } from "./types";
+import { useListingFavorites } from "./useListingFavorites";
 
 export default function DetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -37,7 +36,7 @@ function DetailContent({ id }: { id: string }) {
   const [photo, setPhoto] = useState(0);
   const [sku, setSku] = useState("");
   const [quantity, setQuantity] = useState(1);
-  const [savingFav, setSavingFav] = useState(false);
+  const wishlist = useListingFavorites();
   const [quoting, setQuoting] = useState(false);
   if (!item)
     return (
@@ -74,46 +73,6 @@ function DetailContent({ id }: { id: string }) {
         row.tipo === item.tipo,
     )
     .slice(0, 4);
-  const wishlistRows = Array.isArray(snapshot?.collections.wishlist)
-    ? (snapshot.collections.wishlist as { id?: string }[])
-    : [];
-  const isFavorite = wishlistRows.some((row) => row?.id === item.id);
-
-  const toggleFavorite = async () => {
-    if (authStatus !== "authenticated") {
-      router.push("/login");
-      return;
-    }
-    setSavingFav(true);
-    try {
-      const fresh = await fetchPurchasesState();
-      const catalogList: Listing[] = Array.isArray(fresh.collections?.catalog)
-        ? (fresh.collections.catalog as Listing[])
-        : (snapshot?.collections.catalog ?? []);
-      const catalogMap = new Map(catalogList.map((row) => [row.id, row]));
-      const currentRaw = Array.isArray(fresh.collections?.wishlist)
-        ? (fresh.collections.wishlist as { id?: string }[])
-        : [];
-      const exists = currentRaw.some((row) => row?.id === item.id);
-      const nextIds = exists
-        ? currentRaw.map((row) => row?.id).filter((rowId): rowId is string => Boolean(rowId && rowId !== item.id))
-        : [...currentRaw.map((row) => row?.id).filter((rowId): rowId is string => Boolean(rowId)), item.id];
-      const nextItems = nextIds
-        .map((rowId) => catalogMap.get(rowId))
-        .filter((row): row is NonNullable<typeof row> => Boolean(row))
-        .map((row) => buildCartItemFromListing(row));
-      await saveWishlistState(fresh.revision, nextItems, catalogMap);
-      await refresh();
-    } catch (cause) {
-      Alert.alert(
-        "No se pudo actualizar favoritos",
-        cause instanceof Error ? cause.message : "Inténtalo nuevamente.",
-      );
-    } finally {
-      setSavingFav(false);
-    }
-  };
-
   const shareListing = async () => {
     try {
       await Share.share({
@@ -311,15 +270,16 @@ function DetailContent({ id }: { id: string }) {
         <Button
           outline
           title={
-            savingFav
+            wishlist.busy
               ? "Guardando en favoritos…"
-              : isFavorite
+              : wishlist.favorites.has(item.id)
                 ? "Quitar de favoritos"
                 : "Guardar en favoritos"
           }
-          disabled={savingFav}
-          onPress={() => void toggleFavorite()}
+          disabled={wishlist.busy}
+          onPress={() => void wishlist.toggle(item)}
         />
+        {wishlist.error ? <Text accessibilityRole="alert" style={{ color: c.danger }}>{wishlist.error}</Text> : null}
         <Button
           outline
           title="Compartir publicación"

@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Image, StyleSheet, Switch, Text, View } from 'react-native';
+import { Image, StyleSheet, Switch, Text, View } from 'react-native';
+import { useCatalog } from '@/features/catalog/CatalogProvider';
 import { resolveImageUri, saveCatalogItem } from './api';
 import type { CatalogItem } from './types';
 import {
@@ -74,6 +75,7 @@ function ServiceForm({
   categoryOptions: { label: string; value: string }[];
   communeOptions: { label: string; value: string }[];
 }) {
+  const { refresh: refreshCatalog } = useCatalog();
   const [serviceName, setServiceName] = useState(editing?.nombre ?? '');
   const [category, setCategory] = useState(editing?.categoria ?? '');
   const [images, setImages] = useState<string[]>(() => initialServiceImages(editing));
@@ -163,13 +165,8 @@ function ServiceForm({
     setSaving(true);
     try {
       await saveCatalogItem(revision, payload);
-      Alert.alert(
-        draft ? 'Borrador guardado' : 'Servicio guardado',
-        draft
-          ? 'Tu servicio quedó guardado como borrador.'
-          : 'El servicio quedó publicado en Shopping.',
-        [{ text: 'OK', onPress: () => router.replace('/vendedor/mis-productos' as never) }],
-      );
+      router.replace('/vendedor/mis-productos');
+      void refreshCatalog();
     } catch (cause) {
       setFormError(
         cause instanceof Error ? cause.message : 'No se pudo guardar el servicio.',

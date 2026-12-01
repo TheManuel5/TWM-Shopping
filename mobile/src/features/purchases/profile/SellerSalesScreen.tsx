@@ -1,9 +1,7 @@
 import { colors as shoppingColors } from '@/theme/shopping';
-import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import {
   AppText,
-  MenuRow,
   SectionTitle,
   purchaseTextScale,
 } from '../components/PurchaseUi';
@@ -27,7 +25,7 @@ export default function SellerSalesScreen({
       <View style={styles.sectionIntro}>
         <SectionTitle title="Panel de vendedor" />
         <AppText style={styles.storeDescription}>
-          Resumen comercial, publicaciones y operaciones de tu tienda desde PostgreSQL.
+          Resumen de ventas y publicaciones de tu tienda.
         </AppText>
       </View>
 
@@ -38,35 +36,6 @@ export default function SellerSalesScreen({
       <View style={styles.stats}>
         <SellerStat label="Publicaciones activas" value={String(activeListingsCount)} />
         <SellerStat label="Cotizaciones por responder" value={String(pendingQuotesCount)} />
-      </View>
-
-      <View style={styles.panel}>
-        <SectionTitle title="Gestión de vendedor" />
-        <MenuRow
-          icon="storefront"
-          label="Panel completo de vendedor"
-          detail="Resumen comercial e inventario"
-          onPress={() => router.push('/vendedor')}
-        />
-        <MenuRow
-          icon="receipt-long"
-          label="Pedidos recibidos"
-          detail={`${pendingOrdersCount} pendientes de gestionar`}
-          onPress={() => router.push('/pedidos-vendedor')}
-        />
-        <MenuRow
-          icon="local-shipping"
-          label="Despachos y tarifas"
-          detail="Configura envíos por comuna"
-          onPress={() => router.push('/despachos')}
-        />
-        <MenuRow
-          icon="inventory-2"
-          label="Inventario y stock"
-          detail="Controla variantes y stock crítico"
-          onPress={() => router.push('/vendedor/inventario')}
-          last
-        />
       </View>
 
     </View>
@@ -90,5 +59,4 @@ const styles = StyleSheet.create({
   statCard: { flex: 1, minHeight: 75, alignItems: 'center', justifyContent: 'center', gap: 5, padding: 8, borderRadius: 13, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEEAF5' },
   statValue: { color: purple, fontSize: purchaseTextScale.pageTitle, fontWeight: '800' },
   statLabel: { color: muted, fontSize: purchaseTextScale.body, textAlign: 'center' },
-  panel: { paddingHorizontal: 14, paddingTop: 12, borderRadius: 15, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEEAF5' },
 });

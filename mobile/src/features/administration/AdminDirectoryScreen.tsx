@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMemo, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { confirmAction } from '@/components/shopping/confirm';
 import {
   deleteCompanyRecord,
   deleteUserRecord,
@@ -81,7 +82,13 @@ function createBlankCompany(): ManagedCompany {
   };
 }
 
-export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) {
+export function AdminDirectoryScreen({
+  kind,
+  ownCompany = false,
+}: {
+  kind: 'users' | 'companies';
+  ownCompany?: boolean;
+}) {
   const isCompany = kind === 'companies';
   const { profile, collections, revision, loading, refreshing, error, reload, refresh } =
     useSellerState({
@@ -89,11 +96,17 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
       requireAdmin: !isCompany,
     });
 
-  const isAdmin = Boolean(profile?.canAdmin);
+  const isAdmin = Boolean(profile?.canAdmin && !ownCompany);
 
   const rows = useMemo(
-    () => (isCompany ? collections.companies ?? [] : collections.users ?? []),
-    [collections.companies, collections.users, isCompany],
+    () => {
+      if (!isCompany) return collections.users ?? [];
+      const companies = collections.companies ?? [];
+      return ownCompany && profile
+        ? companies.filter((company) => company.ownerRut === profile.rut)
+        : companies;
+    },
+    [collections.companies, collections.users, isCompany, ownCompany, profile],
   );
 
   const communeOptions = useMemo(
@@ -116,6 +129,7 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const [passwordTarget, setPasswordTarget] = useState<ManagedUser | null>(null);
   const [newPassword, setNewPassword] = useState('');
@@ -190,10 +204,19 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
 
     setSaving(true);
     setActionError('');
+    setNotice('');
     try {
       await saveUserRecord(revision, payload);
       setUserDraft(null);
       await reload();
+      if (!userDraft.id) {
+        setNewPassword('');
+        setPasswordError('');
+        setPasswordTarget(payload);
+        setNotice('Usuario creado. Configura su contraseña para habilitar el ingreso.');
+      } else {
+        setNotice('Usuario actualizado.');
+      }
     } catch (cause) {
       setActionError(
         cause instanceof Error ? cause.message : 'No se pudo guardar el usuario.',
@@ -235,10 +258,12 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
 
     setSaving(true);
     setActionError('');
+    setNotice('');
     try {
       await saveCompanyRecord(revision, payload);
       setCompanyDraft(null);
       await reload();
+      setNotice('Empresa guardada.');
     } catch (cause) {
       setActionError(
         cause instanceof Error ? cause.message : 'No se pudo guardar la empresa.',
@@ -248,45 +273,34 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
     }
   };
 
-  const handleDelete = (row: ManagedUser | ManagedCompany) => {
-    if (!isAdmin) return;
+  const handleDelete = async (row: ManagedUser | ManagedCompany) => {
+    if (!isAdmin || saving) return;
     if (!isCompany && profile && cleanRut(row.rut) === cleanRut(profile.rut)) {
-      Alert.alert('Acción no permitida', 'No puedes desactivar tu propia cuenta.');
+      setActionError('No puedes desactivar tu propia cuenta.');
       return;
     }
-
-    Alert.alert(
-      isCompany ? 'Eliminar empresa' : 'Desactivar usuario',
-      isCompany
-        ? `¿Eliminar "${row.name}"? PostgreSQL conservará las referencias históricas.`
-        : `¿Desactivar a "${row.name}"? Su historial se conservará y no podrá iniciar sesión.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: isCompany ? 'Eliminar' : 'Desactivar',
-          style: 'destructive',
-          onPress: async () => {
-            setSaving(true);
-            setActionError('');
-            try {
-              if (isCompany) {
-                await deleteCompanyRecord(revision, row.id);
-              } else {
-                await deleteUserRecord(revision, row.id);
-              }
-              setSelectedId('');
-              await reload();
-            } catch (cause) {
-              setActionError(
-                cause instanceof Error ? cause.message : 'No se pudo completar la acción.',
-              );
-            } finally {
-              setSaving(false);
-            }
-          },
-        },
-      ],
-    );
+    setSaving(true);
+    setActionError('');
+    setNotice('');
+    try {
+      const confirmed = await confirmAction(
+        isCompany ? 'Eliminar empresa' : 'Desactivar usuario',
+        isCompany
+          ? `¿Eliminar "${row.name}" del directorio de empresas?`
+          : `¿Desactivar a "${row.name}"? Su historial se conservará y no podrá iniciar sesión.`,
+        isCompany ? 'Eliminar' : 'Desactivar',
+      );
+      if (!confirmed) return;
+      if (isCompany) await deleteCompanyRecord(revision, row.id);
+      else await deleteUserRecord(revision, row.id);
+      setSelectedId('');
+      await reload();
+      setNotice(isCompany ? 'Empresa eliminada.' : 'Usuario desactivado.');
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'No se pudo completar la acción.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handlePasswordSave = async () => {
@@ -301,7 +315,7 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
       await resetUserPassword(passwordTarget.rut, newPassword);
       setPasswordTarget(null);
       setNewPassword('');
-      Alert.alert('Contraseña actualizada', `Se actualizó el acceso de ${passwordTarget.rut}.`);
+      setNotice(`Se actualizó la contraseña de ${passwordTarget.rut}.`);
     } catch (cause) {
       setPasswordError(
         cause instanceof Error ? cause.message : 'No se pudo actualizar la contraseña.',
@@ -315,7 +329,7 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
 
   return (
     <ScreenShell
-      title={isCompany ? 'Empresas y emprendedores' : 'Gestión de usuarios'}
+      title={ownCompany ? 'Mi empresa' : isCompany ? 'Empresas registradas' : 'Gestión de usuarios'}
       subtitle={
         isCompany
           ? 'Directorio de tiendas y propietarios'
@@ -343,6 +357,7 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
       }
     >
       <StateGate loading={loading} error={error} onRetry={reload}>
+        {notice ? <Text accessibilityLiveRegion="polite" style={uiStyles.hintText}>{notice}</Text> : null}
         {!isCompany && (
           <View style={uiStyles.statGrid}>
             <StatCard label="Usuarios" value={String(userRows.length)} />
@@ -365,7 +380,7 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
         {isCompany && !isAdmin && (
           <Card style={{ backgroundColor: palette.primarySoft }}>
             <Text style={uiStyles.hintText}>
-              Modo vendedor: ves únicamente las empresas asociadas a tu RUT. Solo un administrador puede crear o eliminar empresas.
+              Consulta y edita los datos de tu empresa.
             </Text>
           </Card>
         )}
@@ -489,7 +504,8 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
                           label={isCompany ? 'Eliminar' : 'Desactivar'}
                           icon="trash-outline"
                           variant="danger"
-                          onPress={() => handleDelete(row)}
+                          disabled={saving}
+                          onPress={() => void handleDelete(row)}
                           style={{ flex: 1, paddingVertical: 8 }}
                         />
                       )}
@@ -774,6 +790,7 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
                   <Field
                     label="RUN propietario *"
                     value={companyDraft.owner.run}
+                    editable={isAdmin}
                     autoCapitalize="characters"
                     onChangeText={(val) =>
                       setCompanyDraft({

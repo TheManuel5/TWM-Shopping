@@ -95,10 +95,13 @@ export type SellerOrder = {
   customerRut?: string;
   sellerRut?: string;
   customer: string;
+  store?: string;
   date: string;
   createdAt?: string;
   status: string;
   total: number;
+  shipping?: number;
+  dispatch?: { carrier?: string } | null;
 };
 
 export type SellerQuote = {

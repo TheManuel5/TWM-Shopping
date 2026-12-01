@@ -22,7 +22,10 @@ export default function PurchasesRoute() {
     : 'home';
 
   return (
-    <AuthGuard screenTitle="Mis compras">
+    <AuthGuard
+      screenTitle={initialScreen === 'favorites' ? 'Mis favoritos' : 'Mis compras'}
+      loginHref={initialScreen === 'favorites' ? { pathname: '/login', params: { next: 'favorites' } } : '/login'}
+    >
       <PurchasesScreen initialScreen={initialScreen} />
     </AuthGuard>
   );

@@ -415,6 +415,7 @@ export function OptionPickerModal({
   options,
   placeholder = 'Seleccionar...',
   error,
+  disabled = false,
   onSelect,
 }: {
   label: string;
@@ -422,6 +423,7 @@ export function OptionPickerModal({
   options: { label: string; value: string }[];
   placeholder?: string;
   error?: string;
+  disabled?: boolean;
   onSelect: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -435,11 +437,14 @@ export function OptionPickerModal({
     <View style={styles.fieldWrap}>
       <Text style={styles.fieldLabel}>{label}</Text>
       <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled }}
+        disabled={disabled}
         onPress={() => {
           setQuery('');
           setOpen(true);
         }}
-        style={[styles.selectBtn, error ? styles.inputError : null]}
+        style={[styles.selectBtn, error ? styles.inputError : null, disabled && { opacity: 0.55 }]}
       >
         <Text style={[styles.selectText, !current && { color: palette.muted }]} numberOfLines={1}>
           {current || placeholder}
@@ -852,6 +857,9 @@ export const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.28)',
   },
   scrollContent: {
+    width: '100%',
+    maxWidth: 960,
+    alignSelf: 'center',
     padding: 16,
     paddingBottom: 40,
     gap: 14,
