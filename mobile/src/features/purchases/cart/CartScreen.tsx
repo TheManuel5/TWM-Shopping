@@ -1,3 +1,4 @@
+import { colors as shoppingColors } from '@/theme/shopping';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -12,7 +13,7 @@ import {
   purchaseTextScale,
 } from '../components/PurchaseUi';
 
-const purple = '#5B32EC';
+const purple = shoppingColors.primary;
 const ink = '#25243A';
 const muted = '#77768A';
 

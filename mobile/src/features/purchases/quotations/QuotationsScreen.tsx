@@ -1,3 +1,4 @@
+import { colors as shoppingColors } from '@/theme/shopping';
 import { type ComponentProps, type ReactNode, useMemo, useState } from 'react';
 import {
   Alert,
@@ -41,7 +42,7 @@ const filters: QuoteFilter[] = [
   'Expirada',
 ];
 
-const purple = '#5B32EC';
+const purple = shoppingColors.primary;
 const ink = '#25243A';
 const muted = '#77768A';
 

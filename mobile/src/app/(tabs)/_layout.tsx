@@ -17,9 +17,10 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: c.primary,
         tabBarInactiveTintColor: c.muted,
+        tabBarLabelPosition: "below-icon",
         tabBarStyle: {
           borderTopColor: c.border,
-          backgroundColor: "white",
+          backgroundColor: c.surface,
           minHeight: 64,
           paddingTop: 6,
         },

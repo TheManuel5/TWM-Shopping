@@ -43,6 +43,45 @@ export function deleteRate(id: string | number, revision: number) {
 
 export type Profile = { rut: string; canSell: boolean };
 
+export type Thread = {
+    id: string;
+    name: string;
+    customerName: string;
+    customerRut: string;
+    sellerRut: string;
+    productId: string;
+    lastMsg: string;
+    unread: number;
+};
+
+export async function openProductThread(
+    product: { id: string; ownerRut: string },
+    customerRut: string,
+) {
+    if (product.ownerRut === customerRut) {
+        throw new Error('Esta publicación pertenece a tu cuenta.');
+    }
+    const [type, number] = product.id.split('-');
+    if (!/^[PS]$/.test(type) || !/^\d+$/.test(number ?? '')) {
+        throw new Error('Esta publicación no admite conversaciones.');
+    }
+    const id = `${type}:${number}:${customerRut}:${product.ownerRut}`;
+    const current = await list<Thread>('conversaciones');
+    const existing = current.items.find((thread) =>
+        thread.id === id ||
+        (thread.productId === product.id && thread.customerRut === customerRut &&
+            thread.sellerRut === product.ownerRut)
+    );
+    if (existing) return existing.id;
+    try {
+        await save('conversaciones', current.revision, { id, productId: product.id });
+    } catch (cause) {
+        const updated = await list<Thread>('conversaciones').catch(() => null);
+        if (!updated?.items.some((thread) => thread.id === id)) throw cause;
+    }
+    return id;
+}
+
 export type Order = {
     id: string;
     customerRut: string;

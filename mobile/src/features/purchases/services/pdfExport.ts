@@ -80,10 +80,10 @@ function buildHtml(document: PdfDocument) {
       <body>
         <header><div class="brand">SHOPPING</div><h1>${escapeHtml(document.title)}</h1></header>
         <section class="details">${details}</section>
-        <table>
+        ${document.items.length ? `<table>
           <thead><tr><th>Producto</th><th>Cant.</th><th>Precio unit.</th><th>Total</th></tr></thead>
           <tbody>${items}</tbody>
-        </table>
+        </table>` : ''}
         <section class="summary">${summary}</section>
         ${document.footer ? `<footer>${escapeHtml(document.footer)}</footer>` : ''}
       </body>
@@ -148,7 +148,7 @@ async function downloadInBrowser(document: PdfDocument) {
     }
   }
   y += 5;
-  drawTableHeader();
+  if (document.items.length) drawTableHeader();
 
   for (const item of document.items) {
     const nameLines = pdf.splitTextToSize(item.name, descriptionWidth);

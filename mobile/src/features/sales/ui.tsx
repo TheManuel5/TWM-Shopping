@@ -10,15 +10,16 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Header } from '@/components/shopping/ui';
+import { colors as c } from '@/theme/shopping';
 
-export const violet = '#5B32EC';
+export const violet = c.primary;
 
 export const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: '#FAF9FD' },
-    content: { padding: 18, gap: 12, paddingBottom: 28 },
-    title: { fontSize: 22, fontWeight: '800', color: '#030C2E' },
-    strong: { fontWeight: '700', color: '#030C2E' },
-    secondary: { color: '#59617A' },
+    screen: { flex: 1, backgroundColor: c.background },
+    content: { width: '100%', maxWidth: 760, alignSelf: 'center', padding: 18, gap: 12, paddingBottom: 28 },
+    title: { fontSize: 22, fontWeight: '800', color: c.ink },
+    strong: { fontWeight: '700', color: c.ink },
+    secondary: { color: c.muted },
     row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     card: {
         backgroundColor: '#FFFFFF',
@@ -32,7 +33,7 @@ export const styles = StyleSheet.create({
         backgroundColor: '#FFFFFF', borderColor: '#DCE0EC', borderWidth: 1,
         borderRadius: 12, padding: 12, color: '#030C2E',
     },
-    button: { backgroundColor: '#EDE7FF', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
+    button: { backgroundColor: c.primarySoft, borderRadius: 14, minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 10 },
     active: { backgroundColor: violet },
     error: { color: '#A61B36' },
 });

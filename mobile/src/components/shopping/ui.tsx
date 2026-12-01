@@ -73,7 +73,7 @@ export function Chip({
 }
 export function SearchField(props: TextInputProps) {
   return (
-    <View style={s.search}>
+    <View style={[s.search, s.headerContent]}>
       <Ionicons name="search-outline" color={c.muted} size={20} />
       <TextInput
         accessibilityLabel={props.placeholder || "Buscar"}
@@ -119,7 +119,7 @@ export function Header({
 }) {
   return (
     <View style={s.header}>
-      <View style={s.headerLine}>
+      <View style={[s.headerLine, s.headerContent]}>
         {back && (
           <Pressable
             accessibilityRole="button"
@@ -140,16 +140,16 @@ export function Header({
         )}
         <View style={{ flex: 1 }}>
           {subtitle && <Text style={s.subtitle}>{subtitle}</Text>}
-          <Text style={s.headerTitle}>{title}</Text>
+          <Text accessibilityRole="header" numberOfLines={2} style={s.headerTitle}>{title}</Text>
         </View>
-        <Pressable
+        {!back && <Pressable
           accessibilityRole="button"
           accessibilityLabel="Notificaciones"
           onPress={() => router.push("/notificaciones")}
           hitSlop={12}
         >
           <Ionicons name="notifications-outline" color="white" size={22} />
-        </Pressable>
+        </Pressable>}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Carrito"
@@ -157,14 +157,6 @@ export function Header({
           hitSlop={12}
         >
           <Ionicons name="cart-outline" color="white" size={24} />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Mi cuenta"
-          onPress={() => router.push("/cuenta")}
-          hitSlop={12}
-        >
-          <Ionicons name="person-outline" color="white" size={23} />
         </Pressable>
       </View>
       {search}
@@ -235,6 +227,7 @@ export const s = StyleSheet.create({
     borderBottomRightRadius: 24,
   },
   headerLine: { flexDirection: "row", alignItems: "center", gap: 12 },
+  headerContent: { width: "100%", maxWidth: 1068, alignSelf: "center" },
   logo: {
     backgroundColor: "#FFFFFF30",
     width: 34,

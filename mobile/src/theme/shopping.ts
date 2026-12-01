@@ -1,8 +1,8 @@
 export const colors = {
-  primary: "#6030FF",
-  primarySoft: "#F0EAFF",
-  ink: "#111A3B",
-  muted: "#76819A",
+  primary: "#602FF7",
+  primarySoft: "#E2E0FF",
+  ink: "#030C2E",
+  muted: "#5D6680",
   background: "#FAF9FF",
   surface: "#FFFFFF",
   border: "#E7E8F1",

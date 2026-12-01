@@ -1,3 +1,4 @@
+import { colors as shoppingColors } from '@/theme/shopping';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import {
@@ -21,7 +22,7 @@ import {
   purchaseTextScale,
 } from '../components/PurchaseUi';
 
-const purple = '#5B32EC';
+const purple = shoppingColors.primary;
 const ink = '#25243A';
 const muted = '#77768A';
 type GeographyField = 'region' | 'province' | 'commune';

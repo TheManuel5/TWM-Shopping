@@ -1,17 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { getSessionProfile } from './api';
 import {
-  getApiBaseUrl,
-  getSessionProfile,
-  setApiBaseUrl,
-} from './api';
-import {
-  ActionButton,
-  Card,
-  Field,
   palette,
   ScreenShell,
   SectionTitle,
@@ -21,7 +14,7 @@ import {
 type ModuleRoute = {
   title: string;
   description: string;
-  route: string;
+  route: Href;
   icon: keyof typeof Ionicons.glyphMap;
 };
 
@@ -56,6 +49,24 @@ const SELLER_ROUTES: ModuleRoute[] = [
     route: '/vendedor/inventario',
     icon: 'layers-outline',
   },
+  {
+    title: 'Pedidos',
+    description: 'Revisa pedidos y actualiza sus estados.',
+    route: '/pedidos-vendedor',
+    icon: 'receipt-outline',
+  },
+  {
+    title: 'Despachos y tarifas',
+    description: 'Consulta seguimientos y configura el costo de envío.',
+    route: '/despachos',
+    icon: 'cube-outline',
+  },
+  {
+    title: 'Reportes',
+    description: 'Consulta ventas, clientes y logística.',
+    route: '/reportes',
+    icon: 'stats-chart-outline',
+  },
 ];
 
 const ADMIN_ROUTES: ModuleRoute[] = [
@@ -71,12 +82,22 @@ const ADMIN_ROUTES: ModuleRoute[] = [
     route: '/admin/empresas',
     icon: 'business-outline',
   },
+  {
+    title: 'Administrar categorías',
+    description: 'Edita las categorías y subcategorías del catálogo.',
+    route: '/admin/categorias',
+    icon: 'grid-outline',
+  },
+  {
+    title: 'Moderación',
+    description: 'Revisa conversaciones, preguntas y vigencia de cotizaciones.',
+    route: '/admin/moderacion',
+    icon: 'shield-checkmark-outline',
+  },
 ];
 
 export function SellerHubScreen() {
-  const { signOut } = useAuth();
-  const [apiUrl, setApiUrl] = useState(() => getApiBaseUrl());
-  const [urlSaved, setUrlSaved] = useState('');
+  const { signOut, user } = useAuth();
   const [checking, setChecking] = useState(true);
   const [authError, setAuthError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -118,12 +139,6 @@ export function SellerHubScreen() {
     };
   }, []);
 
-  const handleSaveApi = () => {
-    const saved = setApiBaseUrl(apiUrl);
-    setUrlSaved(saved ? `API configurada en ${saved}` : 'URL limpiada');
-    void loadSession();
-  };
-
   const handleLogout = async () => {
     if (busy) return;
     setBusy(true);
@@ -142,8 +157,9 @@ export function SellerHubScreen() {
 
   const renderTile = (item: ModuleRoute) => (
     <Pressable
-      key={item.route}
-      onPress={() => router.push(item.route as never)}
+      key={item.title}
+      accessibilityRole="button"
+      onPress={() => router.push(item.route)}
       style={({ pressed }) => [styles.tile, pressed && { opacity: 0.85 }]}
     >
       <View style={styles.tileIcon}>
@@ -183,28 +199,12 @@ export function SellerHubScreen() {
       <SectionTitle title="Accesos del vendedor" />
       {SELLER_ROUTES.map(renderTile)}
 
-      <SectionTitle
-        title="Administración"
-        subtitle="Gestión de usuarios y empresas según permisos"
-      />
-      {ADMIN_ROUTES.map(renderTile)}
-
-      <Card>
-        <SectionTitle title="Conexión con backend (.NET)" />
-        <Field
-          label="URL base de la API"
-          value={apiUrl}
-          onChangeText={setApiUrl}
-          autoCapitalize="none"
-          placeholder="http://192.168.1.50:5156/api"
-        />
-        <ActionButton
-          label="Aplicar URL y probar conexión"
-          variant="outline"
-          onPress={handleSaveApi}
-        />
-        {urlSaved ? <Text style={styles.okText}>{urlSaved}</Text> : null}
-      </Card>
+      {user?.canAdmin && (
+        <>
+          <SectionTitle title="Administración" />
+          {ADMIN_ROUTES.map(renderTile)}
+        </>
+      )}
     </ScreenShell>
   );
 }
@@ -219,11 +219,6 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.28)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  okText: {
-    fontSize: 12,
-    color: palette.success,
-    fontWeight: '700',
   },
   tile: {
     flexDirection: 'row',

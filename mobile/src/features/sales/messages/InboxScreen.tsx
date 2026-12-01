@@ -1,19 +1,10 @@
 import { useState } from 'react';
-import { Link } from 'expo-router';
+import { Link, router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { list, request, type Order, type Profile } from '../api';
+import { useCatalog } from '@/features/catalog/CatalogProvider';
+import { list, openProductThread, request, type Order, type Profile, type Thread } from '../api';
 import { Action, LoadStatus, Screen, styles, useData, violet } from '../ui';
-
-type Thread = {
-    id: string;
-    name: string;
-    customerName: string;
-    customerRut: string;
-    sellerRut: string;
-    lastMsg: string;
-    unread: number;
-};
 
 const filters = ['Todos', 'No leídos', 'Pedidos'] as const;
 
@@ -27,10 +18,30 @@ async function loadInbox() {
 }
 
 export default function InboxScreen() {
+    const { productId } = useLocalSearchParams<{ productId?: string }>();
+    const { snapshot, loading: loadingCatalog } = useCatalog();
     const query = useData(loadInbox);
     const [search, setSearch] = useState('');
     const [filter, setFilter] = useState<(typeof filters)[number]>('Todos');
     const [visibleCount, setVisibleCount] = useState(20);
+    const [opening, setOpening] = useState(false);
+    const [openError, setOpenError] = useState('');
+    const product = snapshot?.collections.catalog.find((row) => row.id === productId);
+    const customerRut = query.data?.profile.rut;
+
+    async function startConversation() {
+        if (!product || !customerRut || opening) return;
+        setOpening(true);
+        setOpenError('');
+        try {
+            const id = await openProductThread(product, customerRut);
+            router.push({ pathname: '/mensajes/[id]', params: { id } });
+        } catch (cause) {
+            setOpenError(cause instanceof Error ? cause.message : 'No se pudo abrir el chat.');
+        } finally {
+            setOpening(false);
+        }
+    }
 
     const visible = (query.data?.threads ?? []).flatMap((thread) => {
         const name = query.data?.profile.rut === thread.sellerRut
@@ -51,6 +62,31 @@ export default function InboxScreen() {
 
     return (
         <Screen title="Mensajes">
+            {productId && (
+                <View style={styles.card}>
+                    <Text style={styles.strong}>{product?.nombre || 'Contactar al vendedor'}</Text>
+                    {product ? (
+                        <>
+                            <Text style={styles.secondary}>{product.vendedor}</Text>
+                            {customerRut === product.ownerRut ? (
+                                <Text style={styles.secondary}>Esta publicación pertenece a tu cuenta.</Text>
+                            ) : (
+                                <Action
+                                    label={opening ? 'Abriendo conversación…' : 'Abrir conversación'}
+                                    active
+                                    disabled={!customerRut || opening}
+                                    onPress={() => void startConversation()}
+                                />
+                            )}
+                        </>
+                    ) : (
+                        <Text style={styles.secondary}>
+                            {loadingCatalog ? 'Cargando publicación…' : 'La publicación ya no está disponible.'}
+                        </Text>
+                    )}
+                    {openError ? <Text accessibilityLiveRegion="polite" style={styles.error}>{openError}</Text> : null}
+                </View>
+            )}
             <View style={inbox.intro}>
                 <Text style={inbox.heading}>Tus conversaciones</Text>
                 <Text style={styles.secondary}>

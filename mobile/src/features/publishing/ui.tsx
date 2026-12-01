@@ -22,21 +22,14 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { colors } from '@/theme/shopping';
 import { resolveImageUri } from './api';
 
 export const palette = {
-  primary: '#6030FF',
-  primarySoft: '#F0EAFF',
-  ink: '#111A3B',
-  muted: '#76819A',
-  background: '#FAF9FF',
-  surface: '#FFFFFF',
-  border: '#E7E8F1',
-  success: '#168466',
+  ...colors,
   successSoft: '#E2F6EE',
   warning: '#B45309',
   warningSoft: '#FEF3C7',
-  danger: '#C33852',
   dangerSoft: '#FFE4EA',
 };
 

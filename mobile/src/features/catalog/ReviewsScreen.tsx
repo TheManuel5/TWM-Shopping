@@ -17,16 +17,19 @@ import {
   s,
 } from "@/components/shopping/ui";
 import { colors as c } from "@/theme/shopping";
+import { useAuth } from "@/features/auth/AuthProvider";
 import { useCatalog } from "./CatalogProvider";
 import { ApiError, writeFeedback } from "./gateway";
 import type { Question, Review } from "./types";
 
 export default function ReviewsScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, tab: initialTab } = useLocalSearchParams<{ id: string; tab?: string }>();
   const { snapshot, loading, error, refresh } = useCatalog();
-  const [tab, setTab] = useState("reviews");
+  const { user } = useAuth();
+  const [tab, setTab] = useState(initialTab === "questions" ? "questions" : "reviews");
   const [visibleCount, setVisibleCount] = useState(20);
   const [form, setForm] = useState(false);
+  const [answering, setAnswering] = useState<Question | null>(null);
   const [text, setText] = useState("");
   const [rating, setRating] = useState(5);
   const [saving, setSaving] = useState(false);
@@ -39,28 +42,40 @@ export default function ReviewsScreen() {
     ? reviews.reduce((sum, row) => sum + row.rating, 0) / reviews.length
     : 0;
   const isReview = tab === "reviews";
-  const max = isReview ? 2000 : 1000;
+  const min = answering ? 3 : 5;
+  const max = answering || isReview ? 2000 : 1000;
+  const canAnswer = Boolean(user && user.rut === item?.ownerRut);
+
+  function openForm(question: Question | null = null) {
+    setAnswering(question);
+    setText("");
+    setFeedback("");
+    setForm(true);
+  }
+
   async function submit() {
-    if (!snapshot || text.trim().length < 5 || text.trim().length > max) return;
+    const value = text.trim();
+    if (saving || !snapshot || value.length < min || value.length > max) return;
+    if (answering && !canAnswer) return;
     setSaving(true);
     setFeedback("");
     try {
       await writeFeedback(
         snapshot.revision,
-        `${isReview ? "reviews" : "questions"}:${id}`,
-        {
+        `${isReview && !answering ? "reviews" : "questions"}:${id}`,
+        answering ? { id: answering.id, answer: value } : {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           createdAt: new Date().toISOString(),
           date: new Date().toISOString(),
           ...(isReview
-            ? { rating, sellerRating: rating, comment: text.trim() }
-            : { question: text.trim(), answer: null }),
+            ? { rating, sellerRating: rating, comment: value }
+            : { question: value, answer: null }),
         },
       );
       setForm(false);
       setText("");
       await refresh();
-      setFeedback(isReview ? "Tu reseña se publicó." : "Tu pregunta se envió.");
+      setFeedback(answering ? "Tu respuesta se publicó." : isReview ? "Tu reseña se publicó." : "Tu pregunta se envió.");
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         await refresh();
@@ -193,6 +208,9 @@ export default function ReviewsScreen() {
                   </Text>
                   {!!row.answer && <Text style={s.body}>{row.answer}</Text>}
                 </View>
+                {canAnswer && !row.answer && (
+                  <Button outline title="Responder" onPress={() => openForm(row)} />
+                )}
               </View>
             ))}
             {visibleCount < questions.length && (
@@ -221,11 +239,7 @@ export default function ReviewsScreen() {
         <Button
           title={isReview ? "Escribir reseña" : "Hacer una pregunta"}
           disabled={!snapshot?.isAuthenticated}
-          onPress={() => {
-            setText("");
-            setFeedback("");
-            setForm(true);
-          }}
+          onPress={() => openForm()}
         />
       </View>
       <Modal
@@ -237,14 +251,15 @@ export default function ReviewsScreen() {
       >
         <Page>
           <Header
-            title={isReview ? "Escribe tu reseña" : "Pregunta al vendedor"}
+            title={answering ? "Responder pregunta" : isReview ? "Escribe tu reseña" : "Pregunta al vendedor"}
           />
           <ScrollView
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.content}
           >
             <Text style={s.h2}>{item.nombre}</Text>
-            {isReview && (
+            {answering && <Text style={s.body}>{answering.question}</Text>}
+            {!answering && isReview && (
               <>
                 <Text style={s.body}>
                   Solo puedes reseñar artículos de una compra entregada. El
@@ -263,9 +278,9 @@ export default function ReviewsScreen() {
               </>
             )}
             <TextInput
-              accessibilityLabel={isReview ? "Tu reseña" : "Tu pregunta"}
+              accessibilityLabel={answering ? "Tu respuesta" : isReview ? "Tu reseña" : "Tu pregunta"}
               placeholder={
-                isReview
+                answering ? "Escribe tu respuesta…" : isReview
                   ? "Cuéntanos cómo fue tu compra…"
                   : "¿Qué te gustaría saber?"
               }
@@ -277,7 +292,7 @@ export default function ReviewsScreen() {
               textAlignVertical="top"
             />
             <Text style={styles.meta}>
-              {text.length}/{max} · mínimo 5 caracteres
+              {text.length}/{max} · mínimo {min} caracteres
             </Text>
             {!!feedback && (
               <Text accessibilityLiveRegion="polite" style={styles.notice}>
@@ -286,7 +301,7 @@ export default function ReviewsScreen() {
             )}
             <Button
               title={saving ? "Enviando…" : "Publicar"}
-              disabled={saving || text.trim().length < 5}
+              disabled={saving || text.trim().length < min}
               onPress={submit}
             />
             <Button

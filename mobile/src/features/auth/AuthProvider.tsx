@@ -13,14 +13,10 @@ import {
   ApiError,
   apiRequest,
   changePassword as changePasswordApi,
-  getApiBaseUrl,
   getMe,
   login as loginApi,
   logout as logoutApi,
   register as registerApi,
-  resetApiBaseUrl,
-  setApiBaseUrl,
-  subscribeApiBaseUrl,
   subscribeUnauthorized,
   type ChangePasswordPayload,
   type LoginPayload,
@@ -40,14 +36,11 @@ interface AuthContextValue {
   accountMode: AccountMode;
   setAccountMode: (mode: AccountMode) => void;
   error: string;
-  backendUrl: string;
   refreshSession: () => Promise<UserProfile | null>;
   signIn: (payload: LoginPayload) => Promise<UserProfile>;
   signUp: (payload: RegisterPayload) => Promise<UserProfile>;
   signOut: () => Promise<void>;
   updatePassword: (payload: ChangePasswordPayload) => Promise<void>;
-  updateBackendUrl: (url: string) => Promise<UserProfile | null>;
-  restoreDefaultBackendUrl: () => Promise<UserProfile | null>;
   registerCatalogRefresh: (fn: (() => Promise<void>) | null) => void;
 }
 
@@ -58,7 +51,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [accountMode, setAccountMode] = useState<AccountMode>('Comprador');
   const [error, setError] = useState('');
-  const [backendUrl, setBackendUrl] = useState(() => getApiBaseUrl());
   const catalogRefreshRef = useRef<(() => Promise<void>) | null>(null);
   const requestIdRef = useRef(0);
 
@@ -136,9 +128,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const unsubUrl = subscribeApiBaseUrl((nextUrl) => {
-      setBackendUrl(nextUrl);
-    });
     const unsubUnauthorized = subscribeUnauthorized(() => {
       setUser(null);
       setAccountMode('Comprador');
@@ -147,7 +136,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void refreshCatalogQuietly();
     });
     return () => {
-      unsubUrl();
       unsubUnauthorized();
     };
   }, [refreshCatalogQuietly]);
@@ -207,25 +195,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await changePasswordApi(payload);
   }, []);
 
-  const updateBackendUrl = useCallback(
-    async (url: string) => {
-      const next = setApiBaseUrl(url);
-      setBackendUrl(next);
-      const profile = await refreshSession();
-      await refreshCatalogQuietly();
-      return profile;
-    },
-    [refreshCatalogQuietly, refreshSession],
-  );
-
-  const restoreDefaultBackendUrl = useCallback(async () => {
-    const next = resetApiBaseUrl();
-    setBackendUrl(next);
-    const profile = await refreshSession();
-    await refreshCatalogQuietly();
-    return profile;
-  }, [refreshCatalogQuietly, refreshSession]);
-
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -233,29 +202,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       accountMode,
       setAccountMode,
       error,
-      backendUrl,
       refreshSession,
       signIn,
       signUp,
       signOut,
       updatePassword,
-      updateBackendUrl,
-      restoreDefaultBackendUrl,
       registerCatalogRefresh,
     }),
     [
-      backendUrl,
       accountMode,
       error,
       refreshSession,
       registerCatalogRefresh,
-      restoreDefaultBackendUrl,
       signIn,
       signOut,
       signUp,
       setAccountMode,
       status,
-      updateBackendUrl,
       updatePassword,
       user,
     ],

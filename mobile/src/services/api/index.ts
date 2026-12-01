@@ -21,11 +21,8 @@ export {
 } from './client';
 export {
   getApiBaseUrl,
-  getDefaultApiBaseUrl,
   normalizeApiBaseUrl,
-  resetApiBaseUrl,
   setApiBaseUrl,
-  subscribeApiBaseUrl,
 } from './config';
 export type {
   ChangePasswordPayload,

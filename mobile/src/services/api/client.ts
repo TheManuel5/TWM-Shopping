@@ -89,7 +89,7 @@ export async function apiRequest<T>(
   const baseUrl = (options.baseUrlOverride ?? getApiBaseUrl()).replace(/\/+$/, '');
   if (!baseUrl) {
     throw new ApiError(
-      'Configura la dirección del backend en Mi cuenta o EXPO_PUBLIC_API_URL en mobile/.env.local.',
+      'No pudimos conectar con Shopping. Inténtalo de nuevo en unos minutos.',
       0,
     );
   }
@@ -118,7 +118,7 @@ export async function apiRequest<T>(
       throw new ApiError('La conexión tardó demasiado. Verifica tu red y el servidor.', 0);
     }
     throw new ApiError(
-      'No se pudo conectar con la API. Verifica la IP local del servidor y que el backend esté activo.',
+      'No pudimos conectar con Shopping. Comprueba tu conexión e inténtalo de nuevo.',
       0,
     );
   } finally {

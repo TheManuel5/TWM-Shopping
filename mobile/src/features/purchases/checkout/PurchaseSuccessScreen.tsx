@@ -1,3 +1,4 @@
+import { colors as shoppingColors } from '@/theme/shopping';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
@@ -10,7 +11,7 @@ import {
   purchaseTextScale,
 } from '../components/PurchaseUi';
 
-const purple = '#5B32EC';
+const purple = shoppingColors.primary;
 
 function money(amount: number) {
   return `$${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 }).format(amount)}`;

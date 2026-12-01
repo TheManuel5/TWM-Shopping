@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { router } from "expo-router";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import type { Listing } from "@/features/catalog/types";
 import { gallery } from "@/features/catalog/images";
 import { discount } from "@/features/catalog/model";
@@ -50,14 +51,14 @@ export function ListingCard({ item }: { item: Listing }) {
             ? `★ ${item.rating.toFixed(1)} · ${item.reviews || 0} opiniones`
             : "Sin valoraciones"}
         </Text>
-        <Text style={styles.price}>{money(item.precio)}</Text>
         <Text style={styles.location} numberOfLines={1}>
           {item.comuna || item.categoria}
         </Text>
-        <View style={styles.cta}>
-          <Text style={styles.ctaText}>
-            {item.tipo === "Servicio" ? "Ver servicio" : "Ver producto"} →
-          </Text>
+        <View style={styles.priceRow}>
+          <Text style={styles.price}>{money(item.precio)}</Text>
+          <View style={styles.arrow} accessible={false}>
+            <Ionicons name="arrow-forward" color={c.primary} size={15} />
+          </View>
         </View>
       </View>
     </Pressable>
@@ -81,19 +82,28 @@ const styles = StyleSheet.create({
   image: { width: "100%", height: "100%" },
   placeholder: { color: c.muted, fontSize: 12 },
   reference: { fontSize: 9, color: c.muted, paddingLeft: 10, marginTop: 5 },
-  content: { padding: 10, gap: 7 },
+  content: { padding: 11, gap: 5, flex: 1 },
   name: { fontSize: 13, fontWeight: "700", color: c.ink, minHeight: 34 },
   vendor: { color: c.muted, fontSize: 10 },
   rating: { fontSize: 10, color: "#986000" },
-  price: { fontSize: 19, fontWeight: "800", color: c.ink },
+  price: { fontSize: 18, fontWeight: "800", color: c.ink, flexShrink: 1 },
   location: { fontSize: 10, color: c.primary },
-  cta: {
-    backgroundColor: c.primary,
-    padding: 10,
+  priceRow: {
+    flexDirection: "row",
     alignItems: "center",
-    borderRadius: 20,
+    justifyContent: "space-between",
+    marginTop: "auto",
+    paddingTop: 5,
+    gap: 4,
   },
-  ctaText: { color: "white", fontSize: 11, fontWeight: "700" },
+  arrow: {
+    backgroundColor: c.primarySoft,
+    alignItems: "center",
+    justifyContent: "center",
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+  },
   offer: {
     position: "absolute",
     top: 8,

@@ -338,7 +338,7 @@ function DetailContent({ id }: { id: string }) {
           onPress={() =>
             router.push({
               pathname: "/mensajes",
-              params: { productId: id, sellerRut: item.ownerRut },
+              params: { productId: id },
             })
           }
         />

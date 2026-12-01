@@ -12,7 +12,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors as c } from '@/theme/shopping';
 import { useAuth } from './AuthProvider';
-import { BackendUrlCard } from './BackendUrlCard';
 import PasswordChangeModal from './PasswordChangeModal';
 
 export default function AccountScreen() {
@@ -20,30 +19,13 @@ export default function AccountScreen() {
     status,
     user,
     error,
-    refreshSession,
     signOut,
   } = useAuth();
 
-  const [verifyingMe, setVerifyingMe] = useState(false);
   const [meNotice, setMeNotice] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
 
   const [pwdModal, setPwdModal] = useState(false);
-
-  async function handleVerifyMe() {
-    setVerifyingMe(true);
-    setMeNotice('');
-    try {
-      const profile = await refreshSession();
-      if (profile) {
-        setMeNotice(`Perfil verificado en /api/auth/me (${profile.rut}).`);
-      } else {
-        setMeNotice('No hay sesión activa en el servidor.');
-      }
-    } finally {
-      setVerifyingMe(false);
-    }
-  }
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -137,6 +119,24 @@ export default function AccountScreen() {
       icon: 'business-outline',
       visible: Boolean(user?.canAdmin),
     },
+    {
+      label: 'Administrar categorías',
+      href: '/admin/categorias',
+      icon: 'grid-outline',
+      visible: Boolean(user?.canAdmin),
+    },
+    {
+      label: 'Moderación',
+      href: '/admin/moderacion',
+      icon: 'shield-checkmark-outline',
+      visible: Boolean(user?.canAdmin),
+    },
+    {
+      label: 'Reportes',
+      href: '/reportes',
+      icon: 'bar-chart-outline',
+      visible: Boolean(user?.canSell || user?.canAdmin),
+    },
   ];
 
   return (
@@ -148,10 +148,10 @@ export default function AccountScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.headerSub}>
-              {user ? `Mi cuenta · ${user.nombre}` : 'Mi cuenta · Shopping'}
+              {user ? `Mi cuenta · ${user.nombre}` : 'Shopping'}
             </Text>
             <Text style={styles.headerTitle}>
-              {user ? 'Mi perfil y sesión' : 'Acceso a Shopping'}
+              {user ? 'Mi perfil y sesión' : 'Mi cuenta'}
             </Text>
           </View>
         </View>
@@ -221,46 +221,28 @@ export default function AccountScreen() {
                 ) : null}
               </View>
 
-              <Pressable
-                accessibilityRole="button"
-                disabled={verifyingMe}
-                onPress={handleVerifyMe}
-                style={({ pressed }) => [
-                  styles.outlineBtn,
-                  (pressed || verifyingMe) && styles.disabled,
-                ]}
-              >
-                {verifyingMe ? (
-                  <ActivityIndicator size="small" color={c.primary} />
-                ) : (
-                  <Text style={styles.outlineBtnText}>
-                    Consultar perfil (/api/auth/me)
-                  </Text>
-                )}
-              </Pressable>
-
-              {meNotice ? <Text style={styles.noticeText}>{meNotice}</Text> : null}
             </View>
 
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>Accesos de sesión</Text>
-              <Text style={styles.cardSubtitle}>
-                Estas rutas requieren sesión activa y quedan bloqueadas al cerrar sesión.
-              </Text>
+              <Text style={styles.cardTitle}>Mis actividades</Text>
               <View style={styles.linksGrid}>
                 {protectedLinks
                   .filter((item) => item.visible)
                   .map((item) => (
                     <Pressable
                       key={item.label}
+                      accessibilityRole="button"
                       onPress={() => router.push(item.href)}
                       style={({ pressed }) => [
                         styles.shortcutChip,
                         pressed && styles.disabled,
                       ]}
                     >
-                      <Ionicons name={item.icon} size={16} color={c.primary} />
+                      <View style={styles.shortcutIcon}>
+                        <Ionicons name={item.icon} size={19} color={c.primary} />
+                      </View>
                       <Text style={styles.shortcutText}>{item.label}</Text>
+                      <Ionicons name="chevron-forward" size={17} color={c.muted} />
                     </Pressable>
                   ))}
               </View>
@@ -280,16 +262,12 @@ export default function AccountScreen() {
               </View>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => {
-                  setPwdModal(true);
-                }}
+                onPress={() => setPwdModal(true)}
                 style={({ pressed }) => [styles.outlineBtn, pressed && styles.disabled]}
               >
                 <Text style={styles.outlineBtnText}>Cambiar contraseña</Text>
               </Pressable>
             </View>
-
-            <BackendUrlCard />
 
             <Pressable
               accessibilityRole="button"
@@ -309,13 +287,16 @@ export default function AccountScreen() {
                 </>
               )}
             </Pressable>
+            {meNotice ? <Text accessibilityLiveRegion="polite" style={styles.noticeText}>{meNotice}</Text> : null}
           </>
         ) : (
-          <>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Inicia sesión en Shopping</Text>
+            <View style={[styles.card, styles.welcome]}>
+              <View style={styles.welcomeIcon}>
+                <Ionicons name="person-outline" size={28} color={c.primary} />
+              </View>
+              <Text accessibilityRole="header" style={styles.welcomeTitle}>Bienvenido a Shopping</Text>
               <Text style={styles.cardSubtitle}>
-                Accede con tu RUT para ver tu perfil, publicar productos, enviar mensajes o gestionar pedidos.
+                Inicia sesión para guardar favoritos, ver tus compras y conversar con vendedores.
               </Text>
 
               {error ? (
@@ -337,35 +318,9 @@ export default function AccountScreen() {
                 onPress={() => router.push('/registro')}
                 style={({ pressed }) => [styles.outlineBtn, pressed && styles.disabled]}
               >
-                <Text style={styles.outlineBtnText}>Crear cuenta nueva</Text>
+                <Text style={styles.outlineBtnText}>Crear cuenta</Text>
               </Pressable>
             </View>
-
-            <BackendUrlCard />
-
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Comprobar bloqueo sin sesión</Text>
-              <Text style={styles.cardSubtitle}>
-                Si intentas entrar a una pantalla protegida sin iniciar sesión, el acceso se bloquea automáticamente.
-              </Text>
-              <View style={styles.linksGrid}>
-                <Pressable
-                  onPress={() => router.push('/mensajes')}
-                  style={styles.shortcutChip}
-                >
-                  <Ionicons name="lock-closed-outline" size={15} color={c.primary} />
-                  <Text style={styles.shortcutText}>Probar /mensajes</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => router.push('/vendedor')}
-                  style={styles.shortcutChip}
-                >
-                  <Ionicons name="lock-closed-outline" size={15} color={c.primary} />
-                  <Text style={styles.shortcutText}>Probar /vendedor</Text>
-                </Pressable>
-              </View>
-            </View>
-          </>
         )}
       </ScrollView>
 
@@ -410,6 +365,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   scroll: {
+    width: "100%", maxWidth: 660, alignSelf: "center",
     padding: 16,
     gap: 14,
     paddingBottom: 32,
@@ -485,7 +441,13 @@ const styles = StyleSheet.create({
   noticeText: {
     fontSize: 12,
     fontWeight: '600',
-    color: c.success,
+    color: c.danger,
+  },
+  welcomeTitle: { color: c.ink, fontSize: 24, fontWeight: "800" },
+  welcome: { padding: 22, gap: 14, borderRadius: 22 },
+  welcomeIcon: {
+    width: 56, height: 56, borderRadius: 18, backgroundColor: c.primarySoft,
+    alignItems: 'center', justifyContent: 'center',
   },
   cardTitle: {
     fontSize: 16,
@@ -498,23 +460,25 @@ const styles = StyleSheet.create({
     color: c.muted,
   },
   linksGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+    gap: 2,
   },
   shortcutChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: c.primarySoft,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    gap: 12,
+    minHeight: 49,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: c.border,
+  },
+  shortcutIcon: {
+    width: 34, height: 34, borderRadius: 10, backgroundColor: c.primarySoft,
+    alignItems: 'center', justifyContent: 'center',
   },
   shortcutText: {
     fontSize: 13,
     fontWeight: '700',
-    color: c.primary,
+    color: c.ink,
+    flex: 1,
   },
   securityRow: {
     flexDirection: 'row',

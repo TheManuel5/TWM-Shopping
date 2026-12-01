@@ -1,9 +1,7 @@
 import {
   ApiError,
   apiRequest as sharedApiRequest,
-  getApiBaseUrl,
   resolveApiImageUri,
-  setApiBaseUrl,
 } from '@/services/api';
 import type {
   CatalogItem,
@@ -14,7 +12,7 @@ import type {
   UserProfile,
 } from './types';
 
-export { ApiError, getApiBaseUrl, setApiBaseUrl };
+export { ApiError };
 
 export function resolveImageUri(src: string | undefined | null): string | undefined {
   return resolveApiImageUri(src);

@@ -1,3 +1,4 @@
+import { colors as shoppingColors } from '@/theme/shopping';
 import { useState } from 'react';
 import {
   Pressable,
@@ -47,7 +48,7 @@ type SaveNotice = {
   message: string;
 };
 
-const purple = '#5B32EC';
+const purple = shoppingColors.primary;
 const ink = '#25243A';
 const muted = '#77768A';
 const border = '#E9E7F0';

@@ -1,8 +1,9 @@
+import { colors as shoppingColors } from '@/theme/shopping';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { purchaseTextScale } from './components/PurchaseUi';
 
-const purple = '#5B32EC';
+const purple = shoppingColors.primary;
 
 export default function OrdersReturnsHeader({
   title,

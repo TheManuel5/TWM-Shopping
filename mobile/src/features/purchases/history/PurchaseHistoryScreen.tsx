@@ -1,3 +1,4 @@
+import { colors as shoppingColors } from '@/theme/shopping';
 import { MaterialIcons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
@@ -17,7 +18,7 @@ import type { PurchaseOrder } from '../purchaseTypes';
 import { PurchaseListFilters, purchaseTextScale } from '../components/PurchaseUi';
 import { exportPdfDocument } from '../services/pdfExport';
 
-const purple = '#5B32EC';
+const purple = shoppingColors.primary;
 const ink = '#25243A';
 const muted = '#77768A';
 const deliveredStatuses = ['Entregado', 'Recibido'];

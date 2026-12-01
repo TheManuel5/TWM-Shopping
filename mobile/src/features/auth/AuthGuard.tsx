@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ interface AuthGuardProps {
   requireSeller?: boolean;
   requireAdmin?: boolean;
   screenTitle?: string;
+  loginHref?: Href;
 }
 
 export function AuthGuard({
@@ -18,6 +19,7 @@ export function AuthGuard({
   requireSeller = false,
   requireAdmin = false,
   screenTitle = 'Pantalla protegida',
+  loginHref = '/login',
 }: AuthGuardProps) {
   const { status, user, error, refreshSession } = useAuth();
 
@@ -51,7 +53,7 @@ export function AuthGuard({
 
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.push('/login')}
+            onPress={() => router.push(loginHref)}
             style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
           >
             <Text style={styles.primaryBtnText}>Iniciar sesión</Text>
@@ -65,15 +67,11 @@ export function AuthGuard({
             <Text style={styles.outlineBtnText}>Crear cuenta</Text>
           </Pressable>
 
-          <View style={styles.linkRow}>
-            <Pressable onPress={() => router.push('/cuenta')} hitSlop={10}>
-              <Text style={styles.linkText}>Configurar servidor</Text>
-            </Pressable>
-            <Text style={styles.dot}>·</Text>
+          {error ? (
             <Pressable onPress={() => void refreshSession()} hitSlop={10}>
               <Text style={styles.linkText}>Reintentar</Text>
             </Pressable>
-          </View>
+          ) : null}
         </View>
       </SafeAreaView>
     );
@@ -202,18 +200,9 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.72,
   },
-  linkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 6,
-  },
   linkText: {
     fontSize: 13,
     fontWeight: '600',
     color: c.primary,
-  },
-  dot: {
-    color: c.muted,
   },
 });

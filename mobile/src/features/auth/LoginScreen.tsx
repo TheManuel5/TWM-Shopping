@@ -1,11 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -17,13 +16,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors as c } from '@/theme/shopping';
 import { useAuth } from './AuthProvider';
-import { BackendUrlCard } from './BackendUrlCard';
 import { formatRut, validateLogin } from './validation';
 
 const shopIllustration = require('@/assets/auth/shop.png');
 
 export default function LoginScreen() {
-  const { signIn, status, user, backendUrl } = useAuth();
+  const { signIn, status, user } = useAuth();
+  const { contactProduct } = useLocalSearchParams<{ contactProduct?: string }>();
   const [rut, setRut] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
@@ -31,7 +30,6 @@ export default function LoginScreen() {
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [apiError, setApiError] = useState('');
-  const [serverModal, setServerModal] = useState(false);
 
   const fieldErrors = validateLogin({ rut, password });
 
@@ -43,7 +41,11 @@ export default function LoginScreen() {
     setSubmitting(true);
     try {
       await signIn({ rut, password, remember });
-      router.replace('/cuenta');
+      if (contactProduct) {
+        router.replace({ pathname: '/mensajes', params: { productId: contactProduct } });
+      } else {
+        router.replace('/cuenta');
+      }
     } catch (cause) {
       setApiError(
         cause instanceof Error ? cause.message : 'No se pudo iniciar sesión.',
@@ -77,16 +79,6 @@ export default function LoginScreen() {
               <Ionicons name="chevron-back" size={22} color={c.ink} />
             </Pressable>
 
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setServerModal(true)}
-              style={styles.serverChip}
-            >
-              <Ionicons name="server-outline" size={14} color={c.primary} />
-              <Text style={styles.serverChipText} numberOfLines={1}>
-                API
-              </Text>
-            </Pressable>
           </View>
 
           <View style={styles.brandBlock}>
@@ -226,27 +218,6 @@ export default function LoginScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <Modal
-        animationType="slide"
-        onRequestClose={() => setServerModal(false)}
-        transparent
-        visible={serverModal}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Configurar servidor</Text>
-              <Pressable onPress={() => setServerModal(false)} hitSlop={10}>
-                <Ionicons name="close" size={22} color={c.ink} />
-              </Pressable>
-            </View>
-            <Text style={styles.modalHint}>
-              Actual: {backendUrl || 'Sin configurar'}
-            </Text>
-            <BackendUrlCard />
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }
@@ -257,6 +228,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FBF9FF',
   },
   scroll: {
+    width: "100%", maxWidth: 500, alignSelf: "center",
     flexGrow: 1,
     paddingHorizontal: 24,
     paddingBottom: 12,
@@ -268,7 +240,7 @@ const styles = StyleSheet.create({
     width: 150,
     height: 150,
     borderRadius: 75,
-    backgroundColor: '#977BFF',
+    backgroundColor: c.primarySoft,
     opacity: 0.75,
   },
   topRow: {
@@ -284,20 +256,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.9)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  serverChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: c.primarySoft,
-  },
-  serverChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: c.primary,
   },
   brandBlock: {
     alignItems: 'center',
@@ -469,37 +427,11 @@ const styles = StyleSheet.create({
     height: 92,
     borderTopLeftRadius: 120,
     borderTopRightRadius: 120,
-    backgroundColor: '#8B62FF',
+    backgroundColor: c.primary,
     opacity: 0.25,
   },
   illustration: {
     width: 220,
     height: 150,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(3, 12, 46, 0.45)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: c.background,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    padding: 20,
-    gap: 12,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  modalTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: c.ink,
-  },
-  modalHint: {
-    fontSize: 12,
-    color: c.muted,
   },
 });

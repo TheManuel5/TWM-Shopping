@@ -1,3 +1,4 @@
+import { colors as shoppingColors } from '@/theme/shopping';
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import {
@@ -7,7 +8,7 @@ import {
   purchaseTextScale,
 } from '../components/PurchaseUi';
 
-const purple = '#5B32EC';
+const purple = shoppingColors.primary;
 const muted = '#77768A';
 
 export default function SellerSalesScreen({

@@ -1,3 +1,4 @@
+import { colors as shoppingColors } from '@/theme/shopping';
 import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BackendUrlCard } from '@/features/auth/BackendUrlCard';
 import PasswordChangeModal from '@/features/auth/PasswordChangeModal';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useCatalog } from '@/features/catalog/CatalogProvider';
@@ -84,7 +84,7 @@ export interface PurchasesScreenProps {
   incomingQuantity?: number;
 }
 
-const purple = '#5B32EC';
+const purple = shoppingColors.primary;
 const muted = '#77768A';
 
 function getErrorMessage(cause: unknown, fallback: string): string {
@@ -709,7 +709,7 @@ export default function PurchasesScreen({
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={purple} />
-          <AppText style={styles.secondaryText}>Cargando tus compras y carrito desde la API…</AppText>
+          <AppText style={styles.secondaryText}>Cargando tus compras y carrito…</AppText>
         </View>
       </SafeAreaView>
     );
@@ -885,7 +885,6 @@ export default function PurchasesScreen({
             last
           />
         </View>
-        <BackendUrlCard />
         <PasswordChangeModal
           visible={passwordModalVisible}
           onClose={() => setPasswordModalVisible(false)}

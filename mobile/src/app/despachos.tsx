@@ -1,4 +1,5 @@
 import { AuthGuard } from '@/features/auth/AuthGuard';
+import { commitStateTransaction, fetchPurchasesState } from '@/features/purchases/services/purchasesApi';
 import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import {
@@ -26,6 +27,7 @@ type Zone = {
     comuna: string;
     rate: number;
 };
+type ShippingMethod = 'zona' | 'volumen';
 
 type ZoneForm = {
     region: string;
@@ -65,15 +67,16 @@ async function loadShipping() {
         throw new Error('Se requiere una cuenta de vendedor.');
     }
 
-    const [zones, orders] = await Promise.all([
-        list<Zone>('tarifas'),
-        list<Order>('pedidos'),
-    ]);
+    const snapshot = await fetchPurchasesState();
+    const { zones, orders, shippingMethod } = snapshot.collections;
 
     return {
         rut: profile.rut,
-        zones: zones.items.filter((zone) => zone.ownerRut === profile.rut),
-        orders: orders.items.filter(
+        revision: snapshot.revision,
+        shippingMethod: shippingMethod === 'zona' || shippingMethod === 'volumen'
+            ? shippingMethod : null,
+        zones: (Array.isArray(zones) ? zones as Zone[] : []).filter((zone) => zone.ownerRut === profile.rut),
+        orders: (Array.isArray(orders) ? orders as Order[] : []).filter(
             (order) => order.sellerRut === profile.rut && order.dispatch !== null,
         ),
     };
@@ -88,6 +91,7 @@ function ShippingContent() {
     const [form, setForm] = useState<ZoneForm>(emptyForm);
     const [zoneToDelete, setZoneToDelete] = useState<Zone | null>(null);
     const [saving, setSaving] = useState(false);
+    const [methodNotice, setMethodNotice] = useState('');
     const [error, setError] = useState('');
 
     const [method, setMethod] = useState<'comuna' | 'dimensiones'>('comuna');
@@ -209,6 +213,23 @@ function ShippingContent() {
         }
     }
 
+    async function saveShippingMethod(method: ShippingMethod) {
+        if (!query.data || saving) return;
+        setSaving(true);
+        setError('');
+        setMethodNotice('');
+        try {
+            await commitStateTransaction(query.data.revision, { shippingMethod: method });
+            await query.reload();
+            setMethodNotice('Método de envío guardado.');
+        } catch (cause) {
+            await query.reload();
+            setError(cause instanceof Error ? cause.message : 'No se pudo guardar el método.');
+        } finally {
+            setSaving(false);
+        }
+    }
+
     const busy = saving || editor !== null || zoneToDelete !== null;
 
     return (
@@ -259,6 +280,21 @@ function ShippingContent() {
 
             {!query.loading && !query.error && tab === 'Tarifas' && (
                 <>
+                    <View style={styles.card}>
+                        <Text style={styles.strong}>Método de cálculo en el carrito</Text>
+                        <Text style={styles.secondary}>Elige cómo se cobrará el despacho de tus publicaciones.</Text>
+                        <View style={[styles.row, { flexWrap: 'wrap' }]}>
+                            <Action label="Por zona"
+                                active={query.data?.shippingMethod === 'zona'}
+                                disabled={busy || query.data?.shippingMethod === 'zona'}
+                                onPress={() => void saveShippingMethod('zona')} />
+                            <Action label="Por volumen"
+                                active={query.data?.shippingMethod !== 'zona'}
+                                disabled={busy || query.data?.shippingMethod === 'volumen'}
+                                onPress={() => void saveShippingMethod('volumen')} />
+                        </View>
+                        {methodNotice ? <Text accessibilityLiveRegion="polite" style={styles.secondary}>{methodNotice}</Text> : null}
+                    </View>
                     <Text style={styles.strong}>Zonas y tarifas</Text>
                     <Action
                         label="Agregar zona"
