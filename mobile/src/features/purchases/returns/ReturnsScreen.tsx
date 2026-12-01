@@ -1,5 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
   Alert,
@@ -270,7 +271,15 @@ function ReturnTracking({
           </Text>
           <Pressable
             accessibilityRole="button"
-            onPress={() => Alert.alert('Mensajes', 'La mensajería del vendedor todavía no está conectada en esta versión móvil.')}
+            onPress={() =>
+              router.push({
+                pathname: '/mensajes',
+                params: {
+                  productId: request.productId,
+                  sellerRut: request.sellerRut || order?.sellerRut || '',
+                },
+              })
+            }
             style={styles.outlineButton}>
             <MaterialIcons name="chat" size={18} color={purple} />
             <Text style={styles.outlineButtonText}>Contactar vendedor</Text>
@@ -286,25 +295,34 @@ export default function ReturnsScreen({
   requests,
   accountName,
   initialOrderId,
-  onRequestChange,
+  onCreateReturn,
   onBack,
 }: {
   orders: PurchaseOrder[];
   requests: ReturnRequest[];
   accountName: string;
   initialOrderId: string | null;
-  onRequestChange: (requests: ReturnRequest[]) => void;
+  onCreateReturn: (payload: {
+    orderId: string;
+    productId: string;
+    sku: string;
+    qty: number;
+    reason: string;
+    images: string[];
+  }) => Promise<void>;
   onBack: () => void;
 }) {
   const choices = useMemo<ProductChoice[]>(
     () => orders
       .filter((order) => deliveredStatuses.includes(order.status))
-      .flatMap((order) => order.products.map((product, index) => ({
-        key: `${order.id}:${index}`,
-        order,
-        product,
-        index,
-      }))),
+      .flatMap((order) => order.products
+        .filter((product) => product.type !== 'Servicio' && Boolean(product.sku))
+        .map((product, index) => ({
+          key: `${order.id}:${product.id}:${product.sku ?? index}`,
+          order,
+          product,
+          index,
+        }))),
     [orders],
   );
   const [selectedKey, setSelectedKey] = useState(() => {
@@ -317,13 +335,21 @@ export default function ReturnsScreen({
   const [trackingId, setTrackingId] = useState<string | null>(null);
   const [filter, setFilter] = useState('Todas');
   const [query, setQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(20);
   const [selector, setSelector] = useState<'product' | 'reason' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [showRequestForm, setShowRequestForm] = useState(Boolean(initialOrderId));
   const selectedChoice = choices.find((choice) => choice.key === selectedKey) || choices[0];
   const alreadyRequested = selectedChoice
     ? requests
-      .filter((request) => request.itemKey === selectedChoice.key && request.status !== 'Rechazada')
+      .filter(
+        (request) =>
+          request.orderId === selectedChoice.order.id &&
+          request.productId === selectedChoice.product.id &&
+          (request.sku || '') === (selectedChoice.product.sku || '') &&
+          request.status !== 'Rechazada',
+      )
       .reduce((sum, request) => sum + request.qty, 0)
     : 0;
   const remaining = selectedChoice
@@ -409,9 +435,9 @@ export default function ReturnsScreen({
     }
   };
 
-  const submitReturn = () => {
+  const submitReturn = async () => {
     if (!selectedChoice) {
-      Alert.alert('No hay productos disponibles', 'Solo puedes devolver productos de pedidos entregados o recibidos.');
+      Alert.alert('No hay productos disponibles', 'Solo puedes devolver productos físicos de pedidos entregados o recibidos.');
       return;
     }
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > remaining) {
@@ -423,30 +449,30 @@ export default function ReturnsScreen({
       return;
     }
 
-    const now = new Date();
-    const date = now.toLocaleDateString('es-CL');
-    const requestId = `DEV-${now.getTime().toString().slice(-6)}`;
-    const request: ReturnRequest = {
-      id: requestId,
-      orderId: selectedChoice.order.id,
-      itemKey: selectedChoice.key,
-      productId: selectedChoice.product.id,
-      product: selectedChoice.product.name,
-      qty: quantity,
-      price: selectedChoice.product.price * quantity,
-      reason: selectedReason,
-      date,
-      status: 'Solicitada',
-      images,
-      history: [{ date: now.toISOString(), status: 'Solicitada' }],
-    };
-    onRequestChange([request, ...requests]);
-    setFilter('Todas');
-    setQuery('');
-    setQuantity(1);
-    setImages([]);
-    setNotice(`Solicitud ${requestId} creada correctamente.`);
-    setShowRequestForm(false);
+    setSubmitting(true);
+    try {
+      await onCreateReturn({
+        orderId: selectedChoice.order.id,
+        productId: selectedChoice.product.id,
+        sku: selectedChoice.product.sku || '',
+        qty: quantity,
+        reason: selectedReason,
+        images,
+      });
+      setFilter('Todas');
+      setQuery('');
+      setQuantity(1);
+      setImages([]);
+      setNotice('Solicitud de devolución registrada en el servidor.');
+      setShowRequestForm(false);
+    } catch (error) {
+      Alert.alert(
+        'No se pudo registrar la devolución',
+        error instanceof Error ? error.message : 'Inténtalo nuevamente.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const removeImage = (uri: string) => {
@@ -555,11 +581,13 @@ export default function ReturnsScreen({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              disabled={remaining <= 0}
+              disabled={remaining <= 0 || submitting}
               onPress={submitReturn}
-              style={[styles.submitButton, remaining <= 0 && styles.submitDisabled]}>
+              style={[styles.submitButton, (remaining <= 0 || submitting) && styles.submitDisabled]}>
               <MaterialIcons name="send" size={16} color="#FFFFFF" />
-              <Text style={styles.submitText}>Solicitar devolución</Text>
+              <Text style={styles.submitText}>
+                {submitting ? 'Enviando…' : 'Solicitar devolución'}
+              </Text>
             </Pressable>
           </View>
         </>
@@ -612,16 +640,31 @@ export default function ReturnsScreen({
           />
 
           <Text style={styles.requestCount}>
-            {visibleRequests.length} {visibleRequests.length === 1 ? 'solicitud' : 'solicitudes'}
+            Mostrando {Math.min(visibleCount, visibleRequests.length)} de {visibleRequests.length}{' '}
+            {visibleRequests.length === 1 ? 'solicitud' : 'solicitudes'}
           </Text>
-          {visibleRequests.length ? visibleRequests.map((request) => (
-            <ReturnCard
-              key={request.id}
-              request={request}
-              order={orders.find((order) => order.id === request.orderId)}
-              onPress={() => setTrackingId(request.id)}
-            />
-          )) : (
+          {visibleRequests.length ? (
+            <>
+              {visibleRequests.slice(0, visibleCount).map((request) => (
+                <ReturnCard
+                  key={request.id}
+                  request={request}
+                  order={orders.find((order) => order.id === request.orderId)}
+                  onPress={() => setTrackingId(request.id)}
+                />
+              ))}
+              {visibleCount < visibleRequests.length ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setVisibleCount((n) => n + 20)}
+                  style={styles.outlineButton}>
+                  <Text style={styles.outlineButtonText}>
+                    Ver más ({Math.min(20, visibleRequests.length - visibleCount)} restantes)
+                  </Text>
+                </Pressable>
+              ) : null}
+            </>
+          ) : (
             <View style={styles.emptyCard}>
               <MaterialIcons name="assignment-return" size={32} color={purple} />
               <Text style={styles.emptyTitle}>

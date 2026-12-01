@@ -1,22 +1,30 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Header } from '@/components/shopping/ui';
 
-export const violet = '#5B2CF4';
+export const violet = '#5B32EC';
 
 export const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: '#F7F7FB' },
-    content: { padding: 18, gap: 12 },
-    title: { fontSize: 26, fontWeight: '800', color: '#111936' },
-    strong: { fontWeight: '700', color: '#111936' },
+    screen: { flex: 1, backgroundColor: '#FAF9FD' },
+    content: { padding: 18, gap: 12, paddingBottom: 28 },
+    title: { fontSize: 22, fontWeight: '800', color: '#030C2E' },
+    strong: { fontWeight: '700', color: '#030C2E' },
     secondary: { color: '#59617A' },
-    row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    card: { backgroundColor: '#FFFFFF', borderRadius: 14, padding: 14, gap: 5 },
+    row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    card: {
+        backgroundColor: '#FFFFFF',
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: '#EEEAF5',
+        padding: 14,
+        gap: 6,
+    },
     input: {
         backgroundColor: '#FFFFFF', borderColor: '#DCE0EC', borderWidth: 1,
-        borderRadius: 10, padding: 12, color: '#111936',
+        borderRadius: 12, padding: 12, color: '#030C2E',
     },
-    button: { backgroundColor: '#EDE7FF', borderRadius: 18, padding: 10 },
+    button: { backgroundColor: '#EDE7FF', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10 },
     active: { backgroundColor: violet },
     error: { color: '#A61B36' },
 });
@@ -46,11 +54,19 @@ export function Action({
     );
 }
 
-export function Screen({ title, children }: { title: string; children: ReactNode }) {
+export function Screen({
+    title,
+    subtitle = 'Shopping',
+    children,
+}: {
+    title: string;
+    subtitle?: string;
+    children: ReactNode;
+}) {
     return (
-        <SafeAreaView style={styles.screen}>
+        <SafeAreaView edges={['top']} style={styles.screen}>
+            <Header title={title} subtitle={subtitle} back />
             <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-                <Text accessibilityRole="header" style={styles.title}>{title}</Text>
                 {children}
             </ScrollView>
         </SafeAreaView>
@@ -74,7 +90,25 @@ export function useData<T>(load: () => Promise<T>) {
         }
     }, [load]);
 
-    useEffect(() => { void reload(); }, [reload]);
+    useEffect(() => {
+        let active = true;
+        load()
+            .then((result) => {
+                if (!active) return;
+                setData(result);
+                setError('');
+            })
+            .catch((cause) => {
+                if (!active) return;
+                setError(cause instanceof Error ? cause.message : 'No se pudieron cargar los datos.');
+            })
+            .finally(() => {
+                if (active) setLoading(false);
+            });
+        return () => {
+            active = false;
+        };
+    }, [load]);
 
     return { data, error, loading, reload };
 }

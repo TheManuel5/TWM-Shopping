@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
 import {
@@ -12,10 +12,19 @@ import {
   s,
 } from "@/components/shopping/ui";
 import { ListingCard } from "@/components/shopping/ListingCard";
+import { useAuth } from "@/features/auth/AuthProvider";
+import {
+  buildCartItemFromListing,
+  createQuoteInServer,
+  fetchPurchasesState,
+  saveWishlistState,
+} from "@/features/purchases/services/purchasesApi";
+import { ApiError } from "@/services/api";
 import { colors as c, money } from "@/theme/shopping";
 import { useCatalog } from "./CatalogProvider";
 import { gallery } from "./images";
 import { discount } from "./model";
+import type { Listing } from "./types";
 
 export default function DetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -23,10 +32,13 @@ export default function DetailScreen() {
 }
 function DetailContent({ id }: { id: string }) {
   const { snapshot, loading, error, refresh } = useCatalog();
+  const { status: authStatus } = useAuth();
   const item = snapshot?.collections.catalog.find((row) => row.id === id);
   const [photo, setPhoto] = useState(0);
   const [sku, setSku] = useState("");
   const [quantity, setQuantity] = useState(1);
+  const [savingFav, setSavingFav] = useState(false);
+  const [quoting, setQuoting] = useState(false);
   if (!item)
     return (
       <Page>
@@ -62,6 +74,89 @@ function DetailContent({ id }: { id: string }) {
         row.tipo === item.tipo,
     )
     .slice(0, 4);
+  const wishlistRows = Array.isArray(snapshot?.collections.wishlist)
+    ? (snapshot.collections.wishlist as { id?: string }[])
+    : [];
+  const isFavorite = wishlistRows.some((row) => row?.id === item.id);
+
+  const toggleFavorite = async () => {
+    if (authStatus !== "authenticated") {
+      router.push("/login");
+      return;
+    }
+    setSavingFav(true);
+    try {
+      const fresh = await fetchPurchasesState();
+      const catalogList: Listing[] = Array.isArray(fresh.collections?.catalog)
+        ? (fresh.collections.catalog as Listing[])
+        : (snapshot?.collections.catalog ?? []);
+      const catalogMap = new Map(catalogList.map((row) => [row.id, row]));
+      const currentRaw = Array.isArray(fresh.collections?.wishlist)
+        ? (fresh.collections.wishlist as { id?: string }[])
+        : [];
+      const exists = currentRaw.some((row) => row?.id === item.id);
+      const nextIds = exists
+        ? currentRaw.map((row) => row?.id).filter((rowId): rowId is string => Boolean(rowId && rowId !== item.id))
+        : [...currentRaw.map((row) => row?.id).filter((rowId): rowId is string => Boolean(rowId)), item.id];
+      const nextItems = nextIds
+        .map((rowId) => catalogMap.get(rowId))
+        .filter((row): row is NonNullable<typeof row> => Boolean(row))
+        .map((row) => buildCartItemFromListing(row));
+      await saveWishlistState(fresh.revision, nextItems, catalogMap);
+      await refresh();
+    } catch (cause) {
+      Alert.alert(
+        "No se pudo actualizar favoritos",
+        cause instanceof Error ? cause.message : "Inténtalo nuevamente.",
+      );
+    } finally {
+      setSavingFav(false);
+    }
+  };
+
+  const shareListing = async () => {
+    try {
+      await Share.share({
+        message: `${item.nombre} (${money(price)}) · ${item.vendedor} en Shopping`,
+      });
+    } catch {
+      // Usuario canceló o dispositivo sin hoja de compartir.
+    }
+  };
+
+  const requestQuote = async () => {
+    if (authStatus !== "authenticated") {
+      router.push("/login");
+      return;
+    }
+    setQuoting(true);
+    try {
+      const quoteItem = buildCartItemFromListing(item, {
+        sku: variant?.sku || undefined,
+        quantity,
+      });
+      const fresh = await fetchPurchasesState();
+      try {
+        await createQuoteInServer(fresh.revision, [quoteItem]);
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 409) {
+          const retryFresh = await fetchPurchasesState();
+          await createQuoteInServer(retryFresh.revision, [quoteItem]);
+        } else {
+          throw cause;
+        }
+      }
+      router.push({ pathname: "/purchases", params: { tab: "quotes" } });
+    } catch (cause) {
+      Alert.alert(
+        "No se pudo solicitar la cotización",
+        cause instanceof Error ? cause.message : "Inténtalo nuevamente.",
+      );
+    } finally {
+      setQuoting(false);
+    }
+  };
+
   const purchase = () =>
     router.push({
       pathname: "/carrito",
@@ -207,6 +302,29 @@ function DetailContent({ id }: { id: string }) {
             <Text style={s.body}>{item.comuna}</Text>
           </View>
         )}
+        <Button
+          outline
+          title={quoting ? "Solicitando cotización…" : "Solicitar cotización"}
+          disabled={quoting || (!service && stock < 1)}
+          onPress={() => void requestQuote()}
+        />
+        <Button
+          outline
+          title={
+            savingFav
+              ? "Guardando en favoritos…"
+              : isFavorite
+                ? "Quitar de favoritos"
+                : "Guardar en favoritos"
+          }
+          disabled={savingFav}
+          onPress={() => void toggleFavorite()}
+        />
+        <Button
+          outline
+          title="Compartir publicación"
+          onPress={() => void shareListing()}
+        />
         <Button
           outline
           title="Ver reseñas y preguntas"

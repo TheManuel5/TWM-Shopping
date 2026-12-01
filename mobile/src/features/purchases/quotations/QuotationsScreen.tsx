@@ -12,130 +12,11 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import OrdersReturnsHeader from '../OrdersReturnsHeader';
 import { PurchaseListFilters, purchaseTextScale } from '../components/PurchaseUi';
+import type { Quote, QuoteHistory, QuoteItem, QuoteStatus } from '../purchaseTypes';
 import { exportPdfDocument } from '../services/pdfExport';
 
-type QuoteStatus =
-  | 'Solicitada'
-  | 'Respondida'
-  | 'Aceptada por el cliente'
-  | 'Expirada';
-
-export type QuoteItem = {
-  id: number;
-  name: string;
-  detail: string;
-  unitPrice: number;
-  qty: number;
-};
-
-export type QuoteHistory = {
-  date: string;
-  total: number;
-  reason: string;
-};
-
-export type Quote = {
-  id: string;
-  vendor: string;
-  emittedDate: string;
-  validUntil: string;
-  status: QuoteStatus;
-  total: number;
-  items: QuoteItem[];
-  history: QuoteHistory[];
-};
-
-export const initialQuotes: Quote[] = [
-  {
-    id: 'COT-024',
-    vendor: 'Tienda Sur',
-    emittedDate: '20 sep 2026',
-    validUntil: '5 oct 2026',
-    status: 'Respondida',
-    total: 77350,
-    items: [
-      {
-        id: 2,
-        name: 'Zapatillas deportivas',
-        detail: 'Color negro/blanco · Talla 42',
-        unitPrice: 29750,
-        qty: 2,
-      },
-      {
-        id: 1,
-        name: 'Mochila urbana',
-        detail: 'Color negro',
-        unitPrice: 17850,
-        qty: 1,
-      },
-    ],
-    history: [
-      {
-        date: '21 sep 2026',
-        total: 77350,
-        reason: 'Cotización respondida con descuento por volumen',
-      },
-      {
-        date: '20 sep 2026',
-        total: 78900,
-        reason: 'Precio inicial al emitir la solicitud',
-      },
-    ],
-  },
-  {
-    id: 'COT-023',
-    vendor: 'Electrohogar SpA',
-    emittedDate: '15 sep 2026',
-    validUntil: '30 sep 2026',
-    status: 'Solicitada',
-    total: 124990,
-    items: [
-      {
-        id: 3,
-        name: 'Cafetera espresso',
-        detail: 'Color acero',
-        unitPrice: 124990,
-        qty: 1,
-      },
-    ],
-    history: [
-      {
-        date: '15 sep 2026',
-        total: 124990,
-        reason: 'Solicitud emitida por el cliente',
-      },
-    ],
-  },
-  {
-    id: 'COT-019',
-    vendor: 'Mundo Outdoor',
-    emittedDate: '1 ago 2026',
-    validUntil: '16 ago 2026',
-    status: 'Expirada',
-    total: 52900,
-    items: [
-      {
-        id: 4,
-        name: 'Botella térmica',
-        detail: 'Color verde · 1,2 L',
-        unitPrice: 52900,
-        qty: 1,
-      },
-    ],
-    history: [
-      {
-        date: '23 ago 2026',
-        total: 52900,
-        reason: 'Ajuste automático semanal tras 15 días',
-      },
-      {
-        date: '1 ago 2026',
-        total: 49900,
-        reason: 'Precio inicial emitido',
-      },
-    ],
-  },
-];
+export type { Quote, QuoteHistory, QuoteItem, QuoteStatus };
+export const initialQuotes: Quote[] = [];
 
 type Props = {
   quotes: Quote[];
@@ -209,6 +90,7 @@ export default function QuotationsScreen({
 }: Props) {
   const [filter, setFilter] = useState<QuoteFilter>('Todas');
   const [query, setQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(20);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedQuote = quotes.find((quote) => quote.id === selectedId);
 
@@ -288,36 +170,45 @@ export default function QuotationsScreen({
         />
 
         <AppText style={styles.listCount}>
-          {visibleQuotes.length} {visibleQuotes.length === 1 ? 'cotización' : 'cotizaciones'}
+          Mostrando {Math.min(visibleCount, visibleQuotes.length)} de {visibleQuotes.length}{' '}
+          {visibleQuotes.length === 1 ? 'cotización' : 'cotizaciones'}
         </AppText>
         {visibleQuotes.length ? (
-          visibleQuotes.map((quote) => (
-            <Pressable
-              key={quote.id}
-              accessibilityRole="button"
-              accessibilityLabel={`${quote.id}, ${quote.vendor}, ${quote.status}`}
-              onPress={() => setSelectedId(quote.id)}
-              style={({ pressed }) => [styles.quoteCard, pressed && styles.pressed]}>
-              <View style={styles.quoteCardTop}>
-                <AppText style={styles.quoteId}>{quote.id}</AppText>
-                <StatusBadge status={quote.status} />
-              </View>
-              <View style={styles.vendorRow}>
-                <AppText style={styles.vendorName}>{quote.vendor}</AppText>
-                <MaterialIcons name="chevron-right" size={20} color={purple} />
-              </View>
-              <AppText style={styles.metaText}>
-                {quote.items.length} {quote.items.length === 1 ? 'producto' : 'productos'} · {quote.emittedDate}
-              </AppText>
-              {quote.status === 'Respondida' ||
-              quote.status === 'Aceptada por el cliente' ? (
-                <View style={styles.quoteResponse}>
-                  <AppText style={styles.quoteTotal}>{formatCLP(quote.total)}</AppText>
-                  <AppText style={styles.responseAction}>Ver respuesta</AppText>
+          <>
+            {visibleQuotes.slice(0, visibleCount).map((quote) => (
+              <Pressable
+                key={quote.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${quote.id}, ${quote.vendor}, ${quote.status}`}
+                onPress={() => setSelectedId(quote.id)}
+                style={({ pressed }) => [styles.quoteCard, pressed && styles.pressed]}>
+                <View style={styles.quoteCardTop}>
+                  <AppText style={styles.quoteId}>{quote.id}</AppText>
+                  <StatusBadge status={quote.status} />
                 </View>
-              ) : null}
-            </Pressable>
-          ))
+                <View style={styles.vendorRow}>
+                  <AppText style={styles.vendorName}>{quote.vendor}</AppText>
+                  <MaterialIcons name="chevron-right" size={20} color={purple} />
+                </View>
+                <AppText style={styles.metaText}>
+                  {quote.items.length} {quote.items.length === 1 ? 'producto' : 'productos'} · {quote.emittedDate}
+                </AppText>
+                {quote.status === 'Respondida' ||
+                quote.status === 'Aceptada por el cliente' ? (
+                  <View style={styles.quoteResponse}>
+                    <AppText style={styles.quoteTotal}>{formatCLP(quote.total)}</AppText>
+                    <AppText style={styles.responseAction}>Ver respuesta</AppText>
+                  </View>
+                ) : null}
+              </Pressable>
+            ))}
+            {visibleCount < visibleQuotes.length ? (
+              <OutlineButton
+                label={`Ver más (${Math.min(20, visibleQuotes.length - visibleCount)} de ${visibleQuotes.length - visibleCount} restantes)`}
+                onPress={() => setVisibleCount((n) => n + 20)}
+              />
+            ) : null}
+          </>
         ) : (
           <View style={styles.emptyCard}>
             <MaterialIcons name="description" size={32} color={purple} />
@@ -407,7 +298,7 @@ export default function QuotationsScreen({
             </AppText>
           </View>
           <OutlineButton label="Descargar PDF" onPress={downloadQuote} />
-          {selectedQuote.status === 'Respondida' ? (
+          {selectedQuote.status === 'Respondida' || selectedQuote.status === 'Solicitada' ? (
             <PrimaryButton
               label="Aceptar y continuar"
               icon="shopping-cart"
@@ -459,7 +350,7 @@ function OutlineButton({ label, onPress }: { label: string; onPress: () => void 
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#FAF9FD', width: '100%', maxWidth: 390, alignSelf: 'center' },
+  screen: { flex: 1, backgroundColor: '#FAF9FD', width: '100%' },
   text: { color: ink, fontSize: purchaseTextScale.body, fontFamily: 'System' },
   scrollViewport: { flex: 1 },
   content: { padding: 18, gap: 15, paddingBottom: 24 },

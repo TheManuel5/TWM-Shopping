@@ -86,7 +86,9 @@ function CatalogContent({
         }
       />
       <View style={styles.tools}>
-        <Text style={styles.count}>{items.length} resultados</Text>
+        <Text style={styles.count}>
+          Mostrando {Math.min(visible, items.length)} de {items.length} resultados
+        </Text>
         <Chip title="Filtros y orden" onPress={() => setFilters(true)} />
       </View>
       {!groupType && (
@@ -134,10 +136,6 @@ function CatalogContent({
           )}
           refreshing={loading}
           onRefresh={refresh}
-          onEndReached={() =>
-            setVisible((n) => Math.min(n + PAGE_SIZE, items.length))
-          }
-          onEndReachedThreshold={0.4}
           ListEmptyComponent={
             <Message
               title="No encontramos publicaciones"
@@ -149,6 +147,7 @@ function CatalogContent({
                 setMin("");
                 setMax("");
                 setAvailable(false);
+                setVisible(PAGE_SIZE);
               }}
             />
           }
@@ -156,8 +155,8 @@ function CatalogContent({
             visible < items.length ? (
               <Button
                 outline
-                title="Cargar más"
-                onPress={() => setVisible((n) => n + PAGE_SIZE)}
+                title={`Ver más (${Math.min(PAGE_SIZE, items.length - visible)} de ${items.length - visible} restantes)`}
+                onPress={() => setVisible((n) => Math.min(n + PAGE_SIZE, items.length))}
               />
             ) : (
               <Text style={styles.end}>

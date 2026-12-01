@@ -1,7 +1,20 @@
-import { useState } from 'react';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { useCatalog } from '@/features/catalog/CatalogProvider';
+import type { Listing } from '@/features/catalog/types';
+import { ApiError } from '@/services/api';
 import AddressesScreen from './profile/AddressesScreen';
 import CartScreen from './cart/CartScreen';
 import CheckoutScreen from './checkout/CheckoutScreen';
@@ -10,29 +23,47 @@ import FavoritesScreen from './favorites/FavoritesScreen';
 import PurchaseHistoryScreen from './history/PurchaseHistoryScreen';
 import ProfileScreen from './profile/ProfileScreen';
 import SellerSalesScreen from './profile/SellerSalesScreen';
-import QuotationsScreen, {
-  initialQuotes,
-  type Quote,
-} from './quotations/QuotationsScreen';
+import QuotationsScreen from './quotations/QuotationsScreen';
 import ReturnsScreen from './returns/ReturnsScreen';
 import {
   AppText,
   DashboardStat,
   MenuRow,
+  OutlineButton,
+  PrimaryButton,
   purchaseTextScale,
   SectionTitle,
 } from './components/PurchaseUi';
-import { initialOrders, initialReturns } from './purchaseData';
 import type {
   CartItem,
+  CheckoutPreview,
   DeliveryMode,
   PaymentMethod,
   PurchaseAddress,
+  PurchaseOrder,
+  Quote,
+  ReturnRequest,
 } from './purchaseTypes';
 import { addFavoriteToCart, removeFavorite } from './services/favoritesApi';
-import { createPurchaseOrder } from './services/purchasesApi';
+import {
+  acceptQuoteInServer,
+  buildCartItemFromListing,
+  createQuoteInServer,
+  createReturnInServer,
+  extractPurchasesSnapshot,
+  fetchPurchasesState,
+  generateRequestId,
+  previewCheckout,
+  saveAddressesInServer,
+  saveCartState,
+  saveProfileInServer,
+  saveWishlistState,
+  submitCheckout,
+  type PurchasesSnapshotData,
+  type RawStateSnapshot,
+} from './services/purchasesApi';
 
-type Screen =
+export type PurchasesSubScreen =
   | 'home'
   | 'favorites'
   | 'cart'
@@ -44,67 +75,12 @@ type Screen =
   | 'profile'
   | 'addresses';
 
-const initialProducts: CartItem[] = [
-  {
-    id: 1,
-    name: 'Polo clásico',
-    detail: 'Talla M · Color beige',
-    price: 49900,
-    vendor: 'Tienda Sur',
-    emoji: '👕',
-    color: '#F0E7D9',
-    quantity: 1,
-  },
-  {
-    id: 2,
-    name: 'Zapatillas urbanas',
-    detail: 'Talla 38 · Color blanco',
-    price: 129900,
-    vendor: 'Tienda Sur',
-    emoji: '👟',
-    color: '#E8E9F5',
-    quantity: 1,
-  },
-];
-
-const initialFavorites: CartItem[] = [
-  { id: 101, name: 'Cafetera Espresso Oster PrimaLatte', detail: '15 bares · Depósito 1,5 L', price: 129990, originalPrice: 159990, vendor: 'Tienda Sur', category: 'Hogar y Cocina', type: 'Producto', emoji: '☕', color: '#ECE9E5', quantity: 1, savedAt: 11 },
-  { id: 102, name: 'Notebook Lenovo IdeaPad 3', detail: 'Ryzen 5 · 16 GB RAM · 512 GB SSD', price: 449990, vendor: 'Tech Store', category: 'Tecnología', type: 'Producto', emoji: '💻', color: '#E8E9F5', quantity: 1, savedAt: 10 },
-  { id: 103, name: 'iPhone 15 128 GB', detail: 'Pantalla 6,1 pulgadas · Negro', price: 749950, vendor: 'Tech Store', category: 'Celulares', type: 'Producto', emoji: '📱', color: '#EAEAF0', quantity: 1, savedAt: 9 },
-  { id: 104, name: 'Freidora de aire Oster', detail: '5,5 litros · Acero inoxidable', price: 79990, vendor: 'Hogar Plus', category: 'Hogar y Cocina', type: 'Producto', emoji: '🍟', color: '#F3E9DF', quantity: 1, savedAt: 8 },
-  { id: 105, name: 'Zapatillas Adidas Grand Court', detail: 'Talla 38 · Blanco', price: 54990, vendor: 'Tienda Sur', category: 'Ropa, moda y calzado', type: 'Producto', emoji: '👟', color: '#E8E9F5', quantity: 1, savedAt: 7 },
-  { id: 106, name: 'Silla de escritorio Mesh Pro', detail: 'Respaldo ajustable · Soporte lumbar', price: 89990, vendor: 'Hogar Plus', category: 'Hogar y Cocina', type: 'Producto', emoji: '🪑', color: '#E7E8EC', quantity: 1, savedAt: 6 },
-  { id: 107, name: 'Polera básica de algodón', detail: 'Talla M · Beige', price: 11900, vendor: 'Tienda Sur', category: 'Ropa, moda y calzado', type: 'Producto', emoji: '👕', color: '#F0E7D9', quantity: 1, savedAt: 5 },
-  { id: 108, name: 'Audífonos inalámbricos', detail: 'Bluetooth · Cancelación de ruido', price: 39990, vendor: 'Tech Store', category: 'Tecnología', type: 'Producto', emoji: '🎧', color: '#E9E8F2', quantity: 1, savedAt: 4 },
-  { id: 201, name: 'Veterinaria Patitas Felices', detail: 'Consulta veterinaria · 60 minutos', price: 25000, vendor: 'Servicios Patitas', category: 'Servicios profesionales', type: 'Servicio', emoji: '🐾', color: '#E7F4EE', quantity: 1, savedAt: 3 },
-  { id: 202, name: 'Mantenimiento de computadores', detail: 'Diagnóstico y optimización · 90 minutos', price: 29750, vendor: 'Tech Store', category: 'Computación y Tecnología', type: 'Servicio', emoji: '🛠️', color: '#E8E9F5', quantity: 1, savedAt: 2 },
-  { id: 203, name: 'Aseo Hogar del Sur', detail: 'Limpieza domiciliaria · 120 minutos', price: 35000, vendor: 'Hogar Plus', category: 'Servicios domésticos', type: 'Servicio', emoji: '🧹', color: '#E7F4EE', quantity: 1, savedAt: 1 },
-];
-
-const initialAddresses: PurchaseAddress[] = [
-  {
-    id: 'home',
-    label: 'Casa',
-    region: 'Los Lagos',
-    province: 'Osorno',
-    commune: 'Osorno',
-    street: 'Av. Manuel Rodríguez',
-    number: '1234',
-    department: 'Depto. 101',
-    reference: 'A una cuadra de la Plaza de Armas.',
-  },
-  {
-    id: 'work',
-    label: 'Oficina',
-    region: 'Los Lagos',
-    province: 'Osorno',
-    commune: 'Osorno',
-    street: 'Calle Bilbao',
-    number: '567',
-    department: 'Oficina 302',
-    reference: 'Edificio Torres del Sur, piso 3.',
-  },
-];
+export interface PurchasesScreenProps {
+  initialScreen?: PurchasesSubScreen;
+  incomingProductId?: string;
+  incomingSku?: string;
+  incomingQuantity?: number;
+}
 
 const purple = '#5B32EC';
 const muted = '#77768A';
@@ -113,68 +89,397 @@ function money(amount: number) {
   return `$${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 }).format(amount)}`;
 }
 
-export default function PurchasesScreen() {
-  const [screen, setScreen] = useState<Screen>('home');
-  const [cart, setCart] = useState(initialProducts);
-  const [favorites, setFavorites] = useState(initialFavorites);
+function getErrorMessage(cause: unknown, fallback: string): string {
+  if (cause instanceof Error && cause.message) return cause.message;
+  return fallback;
+}
+
+export default function PurchasesScreen({
+  initialScreen = 'home',
+  incomingProductId,
+  incomingSku,
+  incomingQuantity,
+}: PurchasesScreenProps) {
+  const { user, refreshSession } = useAuth();
+  const { refresh: refreshCatalog } = useCatalog();
+  const userRut = user?.rut ?? '';
+
+  const [screen, setScreen] = useState<PurchasesSubScreen>(initialScreen);
+  const [prevInitialScreen, setPrevInitialScreen] = useState<PurchasesSubScreen>(initialScreen);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [catalog, setCatalog] = useState<Listing[]>([]);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [favorites, setFavorites] = useState<CartItem[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [sellerOrders, setSellerOrders] = useState<PurchaseOrder[]>([]);
+  const [returnRequests, setReturnRequests] = useState<ReturnRequest[]>([]);
+  const [quotes, setQuotes] = useState<Quote[]>([]);
+  const [sellerQuotes, setSellerQuotes] = useState<Quote[]>([]);
+  const [addresses, setAddresses] = useState<PurchaseAddress[]>([]);
+  const [geography, setGeography] = useState<PurchasesSnapshotData['geography']>({
+    regions: [],
+    provinces: [],
+    communes: [],
+  });
+  const [userPhones, setUserPhones] = useState<string[]>([]);
+
   const [accountMode, setAccountMode] = useState<'Comprador' | 'Vendedor'>('Comprador');
-  const [fullName, setFullName] = useState('Ana Rodríguez');
-  const [email, setEmail] = useState('ana.rodriguez@gmail.com');
-  const [selectedVendor, setSelectedVendor] = useState('Tienda Sur');
+  const [fullName, setFullName] = useState(user?.nombre ?? '');
+  const [email, setEmail] = useState(user?.email ?? '');
+  const [syncedUserKey, setSyncedUserKey] = useState(`${user?.rut ?? ''}|${user?.nombre ?? ''}|${user?.email ?? ''}`);
+  const [selectedVendor, setSelectedVendor] = useState('');
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>('Despacho');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Tarjeta');
   const [cardLast4, setCardLast4] = useState('');
   const [transferCode, setTransferCode] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
-  const [purchaseOrders, setPurchaseOrders] = useState(initialOrders);
-  const [returnRequests, setReturnRequests] = useState(initialReturns);
+  const [checkoutPreview, setCheckoutPreview] = useState<CheckoutPreview | null>(null);
+  const [submittingCheckout, setSubmittingCheckout] = useState(false);
   const [returnOrderId, setReturnOrderId] = useState<string | null>(null);
-  const [addresses, setAddresses] = useState(initialAddresses);
-  const [selectedAddressId, setSelectedAddressId] = useState<string | null>('home');
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [addressReturnScreen, setAddressReturnScreen] = useState<'profile' | 'checkout'>('profile');
   const [lastOrderTotal, setLastOrderTotal] = useState(0);
   const [lastOrderId, setLastOrderId] = useState('');
-  const [quotes, setQuotes] = useState(initialQuotes);
   const [quoteRequestError, setQuoteRequestError] = useState<string | null>(null);
+  const [savingNotice, setSavingNotice] = useState<string | null>(null);
+
+  const incomingHandledRef = useRef<string>('');
+  const checkoutRequestIdRef = useRef<string>(generateRequestId());
+
+  if (initialScreen !== prevInitialScreen) {
+    setPrevInitialScreen(initialScreen);
+    setScreen(initialScreen);
+  }
+
+  const currentUserKey = `${user?.rut ?? ''}|${user?.nombre ?? ''}|${user?.email ?? ''}`;
+  if (currentUserKey !== syncedUserKey) {
+    setSyncedUserKey(currentUserKey);
+    if (user?.nombre) setFullName(user.nombre);
+    if (user?.email) setEmail(user.email);
+  }
+
+  const catalogMap = useMemo(
+    () => new Map(catalog.map((item) => [item.id, item])),
+    [catalog],
+  );
+
+  const applySnapshot = useCallback(
+    (raw: RawStateSnapshot) => {
+      if (raw.partial) {
+        setRevision(raw.revision);
+        return;
+      }
+      const parsed = extractPurchasesSnapshot(raw, userRut);
+      setRevision(parsed.revision);
+      setCatalog(parsed.catalog);
+      setCart(parsed.cart);
+      setFavorites(parsed.wishlist);
+      setPurchaseOrders(parsed.orders);
+      setSellerOrders(parsed.sellerOrders);
+      setReturnRequests(parsed.returns);
+      setQuotes(parsed.quotes);
+      setSellerQuotes(parsed.sellerQuotes);
+      setAddresses(parsed.addresses);
+      setGeography(parsed.geography);
+      setUserPhones(parsed.userPhones);
+      setSelectedVendor((current) => {
+        if (current && parsed.cart.some((item) => item.vendor === current)) return current;
+        if (
+          parsed.selectedVendor &&
+          parsed.cart.some((item) => item.vendor === parsed.selectedVendor)
+        ) {
+          return parsed.selectedVendor;
+        }
+        return parsed.cart[0]?.vendor ?? '';
+      });
+      setSelectedAddressId((current) => {
+        if (current && parsed.addresses.some((addr) => addr.id === current)) return current;
+        const primary = parsed.addresses.find((addr) => addr.primary) ?? parsed.addresses[0];
+        return primary?.id ?? null;
+      });
+    },
+    [userRut],
+  );
+
+  const loadState = useCallback(
+    async (silent = false) => {
+      if (!userRut) return;
+      if (silent) setRefreshing(true);
+      else setLoading(true);
+      setLoadError(null);
+      try {
+        const snapshot = await fetchPurchasesState();
+        applySnapshot(snapshot);
+      } catch (cause) {
+        setLoadError(getErrorMessage(cause, 'No se pudo cargar tu información desde el servidor.'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [applySnapshot, userRut],
+  );
+
+  useEffect(() => {
+    if (!userRut) return;
+    let active = true;
+    fetchPurchasesState()
+      .then((snapshot) => {
+        if (!active) return;
+        applySnapshot(snapshot);
+        setLoadError(null);
+      })
+      .catch((cause) => {
+        if (!active) return;
+        setLoadError(getErrorMessage(cause, 'No se pudo cargar tu información desde el servidor.'));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [applySnapshot, userRut]);
+
+  const persistCart = useCallback(
+    async (nextCart: CartItem[], vendorOverride?: string) => {
+      setCart(nextCart);
+      const nextVendor =
+        vendorOverride ??
+        (selectedVendor && nextCart.some((item) => item.vendor === selectedVendor)
+          ? selectedVendor
+          : nextCart[0]?.vendor ?? '');
+      setSelectedVendor(nextVendor);
+
+      const attempt = async (rev: number) => {
+        const response = await saveCartState(rev, nextCart, nextVendor);
+        setRevision(response.revision);
+      };
+
+      try {
+        await attempt(revision);
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 409) {
+          const fresh = await fetchPurchasesState();
+          setRevision(fresh.revision);
+          await attempt(fresh.revision);
+          return;
+        }
+        setQuoteRequestError(getErrorMessage(cause, 'No se pudo guardar tu carrito en el servidor.'));
+      }
+    },
+    [revision, selectedVendor],
+  );
+
+  // Si llegamos desde DetailScreen con productId/sku/quantity, agregamos el producto real al carrito.
+  useEffect(() => {
+    if (loading || !incomingProductId || !catalog.length) return;
+    const signature = `${incomingProductId}|${incomingSku ?? ''}|${incomingQuantity ?? 1}`;
+    if (incomingHandledRef.current === signature) return;
+    const listing = catalogMap.get(incomingProductId);
+    if (!listing) return;
+
+    incomingHandledRef.current = signature;
+    const qtyToAdd = Math.max(1, Math.floor(incomingQuantity ?? 1));
+    const built = buildCartItemFromListing(listing, {
+      sku: incomingSku || undefined,
+      quantity: qtyToAdd,
+    });
+    const existing = cart.find((item) => item.key === built.key);
+    const maxStock = built.stock ?? Infinity;
+    const nextQty = existing
+      ? Math.min(maxStock, existing.quantity + qtyToAdd)
+      : Math.min(maxStock, qtyToAdd);
+    const nextCart = existing
+      ? cart.map((item) => (item.key === built.key ? { ...item, quantity: nextQty } : item))
+      : [...cart, { ...built, quantity: nextQty }];
+
+    let cancelled = false;
+    saveCartState(revision, nextCart, built.vendor)
+      .then((res) => {
+        if (cancelled) return;
+        setRevision(res.revision);
+        setCart(nextCart);
+        setSelectedVendor(built.vendor);
+        setQuoteRequestError(null);
+        setScreen('cart');
+      })
+      .catch(async (cause) => {
+        if (cancelled) return;
+        if (cause instanceof ApiError && cause.status === 409) {
+          try {
+            const fresh = await fetchPurchasesState();
+            const retry = await saveCartState(fresh.revision, nextCart, built.vendor);
+            if (!cancelled) {
+              setRevision(retry.revision);
+              setCart(nextCart);
+              setSelectedVendor(built.vendor);
+              setScreen('cart');
+            }
+            return;
+          } catch {
+            // Fall through to error message below
+          }
+        }
+        setQuoteRequestError(getErrorMessage(cause, 'No se pudo agregar el producto al carrito.'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cart, catalog.length, catalogMap, incomingProductId, incomingQuantity, incomingSku, loading, revision]);
 
   const selectedAddress = addresses.find((address) => address.id === selectedAddressId);
-  const cartGroups = Array.from(new Set(cart.map((item) => item.vendor))).map((vendor) => ({
-    vendor,
-    items: cart.filter((item) => item.vendor === vendor),
-  }));
+  const cartGroups = useMemo(
+    () =>
+      Array.from(new Set(cart.map((item) => item.vendor))).map((vendor) => ({
+        vendor,
+        items: cart.filter((item) => item.vendor === vendor),
+      })),
+    [cart],
+  );
   const activeGroup = cartGroups.find((group) => group.vendor === selectedVendor) ?? cartGroups[0];
-  const activeItems = activeGroup?.items ?? [];
-  const shippingCost = deliveryMode === 'Retiro'
-    ? 0
-    : selectedAddress?.commune === 'Osorno'
-      ? 3570
-      : selectedAddress
-        ? 5950
-        : 0;
+  const activeItems = useMemo(() => activeGroup?.items ?? [], [activeGroup]);
+  const canPreviewCheckout =
+    screen === 'checkout' &&
+    Boolean(activeGroup) &&
+    activeItems.length > 0 &&
+    (deliveryMode === 'Retiro' || Boolean(selectedAddress));
+
+  // Calcular totales reales en el servidor cuando estamos en checkout.
+  useEffect(() => {
+    if (!canPreviewCheckout || !activeGroup) return;
+
+    let active = true;
+    previewCheckout({
+      items: activeItems,
+      vendor: activeGroup.vendor,
+      address: selectedAddress,
+      deliveryMode,
+      paymentMethod,
+      cardLast4,
+      transferCode,
+      requestId: checkoutRequestIdRef.current,
+    })
+      .then((result) => {
+        if (!active) return;
+        setCheckoutPreview(result);
+        setCheckoutError(null);
+      })
+      .catch((cause) => {
+        if (!active) return;
+        setCheckoutPreview(null);
+        setCheckoutError(getErrorMessage(cause, 'No se pudo calcular el total en el servidor.'));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    activeGroup,
+    activeItems,
+    canPreviewCheckout,
+    cardLast4,
+    deliveryMode,
+    paymentMethod,
+    selectedAddress,
+    transferCode,
+  ]);
 
   const openAddressManager = (returnScreen: 'profile' | 'checkout') => {
     setAddressReturnScreen(returnScreen);
     setScreen('addresses');
   };
 
-  const changeQuantity = (id: number, change: number) => {
+  const changeQuantity = (key: string, change: number) => {
     setQuoteRequestError(null);
-    setCart((items) =>
-      items
-        .map((item) =>
-          item.id === id ? { ...item, quantity: item.quantity + change } : item,
-        )
-        .filter((item) => item.quantity > 0),
-    );
+    const target = cart.find((item) => item.key === key);
+    if (!target) return;
+    if (change > 0 && target.stock !== null && target.stock !== undefined && target.quantity + change > target.stock) {
+      setQuoteRequestError(`Solo hay ${target.stock} unidades disponibles de ${target.name}.`);
+      return;
+    }
+    const nextCart = cart
+      .map((item) => (item.key === key ? { ...item, quantity: item.quantity + change } : item))
+      .filter((item) => item.quantity > 0);
+    void persistCart(nextCart);
   };
 
+  const removeCartItem = (key: string) => {
+    setQuoteRequestError(null);
+    const nextCart = cart.filter((item) => item.key !== key);
+    void persistCart(nextCart);
+  };
+
+  const persistWishlist = useCallback(
+    async (nextFavorites: CartItem[]) => {
+      setFavorites(nextFavorites);
+      const attempt = async (rev: number) => {
+        const response = await saveWishlistState(rev, nextFavorites, catalogMap);
+        setRevision(response.revision);
+      };
+      try {
+        await attempt(revision);
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 409) {
+          const fresh = await fetchPurchasesState();
+          setRevision(fresh.revision);
+          await attempt(fresh.revision);
+          return;
+        }
+        Alert.alert(
+          'No se pudo actualizar favoritos',
+          getErrorMessage(cause, 'Inténtalo nuevamente.'),
+        );
+      }
+    },
+    [catalogMap, revision],
+  );
+
   const toggleCartFavorite = (item: CartItem) => {
-    setFavorites((current) =>
-      current.some((favorite) => favorite.id === item.id)
-        ? removeFavorite(current, item.id)
-        : [...current, { ...item, type: item.type ?? 'Producto', savedAt: Date.now() }],
-    );
+    const next = favorites.some((fav) => fav.id === item.id)
+      ? removeFavorite(favorites, item.id)
+      : [...favorites, { ...item, quantity: 1, savedAt: Date.now() }];
+    void persistWishlist(next);
+  };
+
+  const submitQuoteItems = async (items: CartItem[]) => {
+    if (!items.length) {
+      setQuoteRequestError('Selecciona al menos un artículo para cotizar.');
+      return;
+    }
+    const owners = new Set(items.map((item) => item.sellerRut || item.vendor));
+    if (owners.size !== 1) {
+      setQuoteRequestError('La cotización debe incluir artículos de un solo vendedor.');
+      return;
+    }
+
+    setQuoteRequestError(null);
+    setSavingNotice('Registrando cotización…');
+    try {
+      let currentRev = revision;
+      try {
+        const updated = await createQuoteInServer(currentRev, items);
+        applySnapshot(updated);
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 409) {
+          const fresh = await fetchPurchasesState();
+          currentRev = fresh.revision;
+          const updated = await createQuoteInServer(currentRev, items);
+          applySnapshot(updated);
+        } else {
+          throw cause;
+        }
+      }
+      setScreen('quotes');
+    } catch (cause) {
+      setQuoteRequestError(getErrorMessage(cause, 'No se pudo solicitar la cotización.'));
+    } finally {
+      setSavingNotice(null);
+    }
   };
 
   const requestQuoteFromCart = () => {
@@ -182,160 +487,85 @@ export default function PurchasesScreen() {
       setQuoteRequestError('Agrega por lo menos un producto antes de solicitar una cotización.');
       return;
     }
-
-    if (
-      activeItems.some(
-        (item) =>
-          !item.name.trim() ||
-          !item.vendor.trim() ||
-          !Number.isInteger(item.quantity) ||
-          item.quantity < 1 ||
-          !Number.isInteger(item.price) ||
-          item.price < 0,
-      )
-    ) {
-      setQuoteRequestError('Revisa los productos, precios y cantidades de tu carrito.');
-      return;
-    }
-
-    const vendors = new Set(activeItems.map((item) => item.vendor.trim()));
-    if (vendors.size !== 1) {
-      setQuoteRequestError('Solicita una cotización por vendedor.');
-      return;
-    }
-
-    const now = new Date();
-    const validUntil = new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000);
-    const quote: Quote = {
-      id: `COT-${Date.now()}`,
-      vendor: activeGroup.vendor.trim(),
-      emittedDate: now.toLocaleDateString('es-CL', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      }),
-      validUntil: validUntil.toLocaleDateString('es-CL', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      }),
-      status: 'Solicitada',
-      total: activeItems.reduce((sum, item) => sum + item.price * item.quantity, 0),
-      items: activeItems.map((item) => ({
-        id: item.id,
-        name: item.name.trim(),
-        detail: item.detail.trim(),
-        unitPrice: item.price,
-        qty: item.quantity,
-      })),
-      history: [],
-    };
-
-    setQuotes((current) => [quote, ...current]);
-    setQuoteRequestError(null);
-    setScreen('quotes');
+    void submitQuoteItems(activeItems);
   };
 
   const requestQuoteFromFavorites = (items: CartItem[]) => {
-    if (!items.length) {
-      setQuoteRequestError('Selecciona al menos un favorito para cotizar.');
-      return;
-    }
-
-    if (new Set(items.map((item) => item.vendor)).size !== 1) {
-      setQuoteRequestError('Selecciona favoritos de un solo vendedor para cotizar.');
-      return;
-    }
-
-    if (
-      items.some(
-        (item) =>
-          !item.name.trim() ||
-          !Number.isInteger(item.quantity) ||
-          item.quantity < 1 ||
-          !Number.isInteger(item.price) ||
-          item.price < 0,
-      )
-    ) {
-      setQuoteRequestError('Revisa los productos y precios seleccionados.');
-      return;
-    }
-
-    const now = new Date();
-    const quote: Quote = {
-      id: `COT-${Date.now()}`,
-      vendor: items[0].vendor,
-      emittedDate: now.toLocaleDateString('es-CL', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      }),
-      validUntil: new Date(now.getTime() + 15 * 24 * 60 * 60 * 1000).toLocaleDateString('es-CL', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      }),
-      status: 'Solicitada',
-      total: items.reduce((sum, item) => sum + item.price * item.quantity, 0),
-      items: items.map((item) => ({
-        id: item.id,
-        name: item.name.trim(),
-        detail: item.detail.trim(),
-        unitPrice: item.price,
-        qty: item.quantity,
-      })),
-      history: [],
-    };
-
-    setQuotes((current) => [quote, ...current]);
-    setQuoteRequestError(null);
-    setScreen('quotes');
+    void submitQuoteItems(items);
   };
 
-  const acceptQuote = (quote: Quote) => {
-    if (
-      quote.status === 'Expirada' ||
-      !quote.items.length ||
-      !Number.isInteger(quote.total) ||
-      quote.total < 0 ||
-      quote.items.some(
-        (item) =>
-          !item.name.trim() ||
-          !Number.isInteger(item.qty) ||
-          item.qty < 1 ||
-          !Number.isInteger(item.unitPrice) ||
-          item.unitPrice < 0,
-      )
-    ) {
-      return;
-    }
+  const acceptQuote = async (quote: Quote) => {
+    if (quote.status === 'Expirada' || !quote.items.length) return;
+    setSavingNotice('Aceptando cotización…');
+    try {
+      let currentRev = revision;
+      if (quote.status !== 'Aceptada por el cliente') {
+        try {
+          const updated = await acceptQuoteInServer(currentRev, quote);
+          applySnapshot(updated);
+          currentRev = updated.revision;
+        } catch (cause) {
+          if (cause instanceof ApiError && cause.status === 409) {
+            const fresh = await fetchPurchasesState();
+            const updated = await acceptQuoteInServer(fresh.revision, quote);
+            applySnapshot(updated);
+            currentRev = updated.revision;
+          } else {
+            throw cause;
+          }
+        }
+      }
 
-    setQuotes((current) =>
-      current.map((item) =>
-        item.id === quote.id ? { ...item, status: 'Aceptada por el cliente' } : item,
-      ),
-    );
-    setCart(
-      quote.items.map((quoteItem) => {
-        const product = initialProducts.find((item) => item.id === quoteItem.id) ?? initialProducts[0];
+      const quotedCartItems: CartItem[] = quote.items.map((qItem) => {
+        const listing = catalogMap.get(qItem.id);
+        if (listing) {
+          return buildCartItemFromListing(listing, {
+            sku: qItem.sku,
+            quantity: qItem.qty,
+            quoteId: quote.id,
+            overridePrice: qItem.unitPrice,
+          });
+        }
         return {
-          ...product,
-          id: quoteItem.id,
-          name: quoteItem.name,
-          detail: quoteItem.detail,
-          price: quoteItem.unitPrice,
+          key: `${qItem.id}::${qItem.sku ?? ''}::${quote.id}`,
+          id: qItem.id,
+          dbId: qItem.dbId,
+          sku: qItem.sku,
+          quoteId: quote.id,
+          name: qItem.name,
+          detail: qItem.detail,
+          price: qItem.unitPrice,
           vendor: quote.vendor,
-          quantity: quoteItem.qty,
+          sellerRut: quote.sellerRut,
+          emoji: qItem.type === 'Servicio' ? '🛠️' : '🛍️',
+          color: '#EFEAFF',
+          quantity: qItem.qty,
+          type: qItem.type ?? 'Producto',
         };
-      }),
-    );
-    setSelectedVendor(quote.vendor);
-    setCheckoutError(null);
-    setAcceptedTerms(false);
-    setScreen('checkout');
+      });
+
+      const otherVendors = cart.filter((item) => item.vendor !== quote.vendor);
+      const nextCart = [...otherVendors, ...quotedCartItems];
+      await saveCartState(currentRev, nextCart, quote.vendor).then((res) => {
+        setRevision(res.revision);
+      });
+      setCart(nextCart);
+      setSelectedVendor(quote.vendor);
+      checkoutRequestIdRef.current = generateRequestId();
+      setCheckoutError(null);
+      setAcceptedTerms(false);
+      setScreen('checkout');
+    } catch (cause) {
+      Alert.alert(
+        'No se pudo aceptar la cotización',
+        getErrorMessage(cause, 'Inténtalo nuevamente.'),
+      );
+    } finally {
+      setSavingNotice(null);
+    }
   };
 
-  const confirmPurchase = () => {
+  const confirmPurchase = async () => {
     setCheckoutError(null);
     if (!activeGroup || !activeItems.length) {
       setCheckoutError('Tu carrito está vacío. Agrega artículos antes de continuar.');
@@ -358,46 +588,171 @@ export default function PurchasesScreen() {
       return;
     }
 
-    const order = createPurchaseOrder({
-      items: activeItems,
-      vendor: activeGroup.vendor,
-      address: selectedAddress,
-      deliveryMode,
-      paymentMethod,
-      cardLast4,
-      transferCode,
-      shipping: shippingCost,
-    });
-    const nextVendor = cartGroups.find((group) => group.vendor !== activeGroup.vendor)?.vendor;
+    setSubmittingCheckout(true);
+    try {
+      const response = await submitCheckout({
+        items: activeItems,
+        vendor: activeGroup.vendor,
+        address: selectedAddress,
+        deliveryMode,
+        paymentMethod,
+        cardLast4,
+        transferCode,
+        requestId: checkoutRequestIdRef.current,
+      });
+      applySnapshot(response.state);
+      const created = response.order as { id?: string | number; total?: number } | null;
+      setLastOrderId(created?.id ? `#${created.id}` : 'Confirmado');
+      setLastOrderTotal(Number(created?.total ?? checkoutPreview?.total ?? 0));
+      setCardLast4('');
+      setTransferCode('');
+      setAcceptedTerms(false);
+      checkoutRequestIdRef.current = generateRequestId();
+      void refreshCatalog();
+      setScreen('confirmation');
+    } catch (cause) {
+      setCheckoutError(getErrorMessage(cause, 'No se pudo completar la compra en el servidor.'));
+    } finally {
+      setSubmittingCheckout(false);
+    }
+  };
 
-    setPurchaseOrders((current) => [order, ...current]);
-    setCart((items) => items.filter((item) => item.vendor !== activeGroup.vendor));
-    setSelectedVendor(nextVendor ?? '');
-    setLastOrderId(order.id);
-    setLastOrderTotal(order.total);
-    setAcceptedTerms(false);
-    setScreen('confirmation');
+  const handleCreateReturn = async (payload: {
+    orderId: string;
+    productId: string;
+    sku: string;
+    qty: number;
+    reason: string;
+    images: string[];
+  }) => {
+    try {
+      const updated = await createReturnInServer(revision, payload);
+      applySnapshot(updated);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) {
+        const fresh = await fetchPurchasesState();
+        const updated = await createReturnInServer(fresh.revision, payload);
+        applySnapshot(updated);
+        return;
+      }
+      throw cause;
+    }
+  };
+
+  const handleSaveAddresses = async (nextAddresses: PurchaseAddress[], primaryId: string | null) => {
+    try {
+      const updated = await saveAddressesInServer(revision, userRut, nextAddresses, primaryId);
+      applySnapshot(updated);
+      void refreshSession();
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) {
+        const fresh = await fetchPurchasesState();
+        const updated = await saveAddressesInServer(
+          fresh.revision,
+          userRut,
+          nextAddresses,
+          primaryId,
+        );
+        applySnapshot(updated);
+        void refreshSession();
+        return;
+      }
+      throw cause;
+    }
+  };
+
+  const handleSaveProfile = async (payload: {
+    fullName: string;
+    email: string;
+    birthDay: string;
+    birthMonth: string;
+    birthYear: string;
+    phones: { number: string }[];
+  }) => {
+    try {
+      const updated = await saveProfileInServer(revision, userRut, payload);
+      applySnapshot(updated);
+      await refreshSession();
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) {
+        const fresh = await fetchPurchasesState();
+        const updated = await saveProfileInServer(fresh.revision, userRut, payload);
+        applySnapshot(updated);
+        await refreshSession();
+        return;
+      }
+      throw cause;
+    }
   };
 
   const profileAddress = selectedAddress
     ? `${selectedAddress.street} ${selectedAddress.number}, ${selectedAddress.commune}`
-    : '';
+    : user?.direccion || '';
+
+  const sellerListingsCount = useMemo(
+    () =>
+      catalog.filter((item) => item.ownerRut === userRut && item.estado === 'Publicado').length,
+    [catalog, userRut],
+  );
+  const sellerPendingOrders = useMemo(
+    () =>
+      sellerOrders.filter(
+        (order) => order.status !== 'Entregado' && order.status !== 'Cancelado',
+      ).length,
+    [sellerOrders],
+  );
+  const sellerPendingQuotes = useMemo(
+    () => sellerQuotes.filter((q) => q.status === 'Solicitada').length,
+    [sellerQuotes],
+  );
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color={purple} />
+          <AppText style={styles.secondaryText}>Cargando tus compras y carrito desde la API…</AppText>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <View style={styles.centerBox}>
+          <MaterialIcons name="cloud-off" size={38} color={purple} />
+          <AppText style={styles.profileTitle}>No pudimos cargar tus datos</AppText>
+          <AppText style={[styles.secondaryText, { textAlign: 'center' }]}>{loadError}</AppText>
+          <View style={{ width: '100%', maxWidth: 260, gap: 10 }}>
+            <PrimaryButton label="Reintentar" onPress={() => void loadState(false)} />
+            <OutlineButton label="Volver al inicio" onPress={() => router.navigate('/')} />
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const displayName = fullName.trim() || user?.nombre || 'Usuario';
+  const displayEmail = email.trim() || user?.email || '';
 
   const homeScreen = (
     <View style={styles.homeScreen}>
       <View style={styles.welcomeCard}>
-        <View>
+        <View style={{ flex: 1 }}>
           <View style={styles.accountIdentity}>
             <MaterialIcons name="shopping-bag" size={15} color="#E5DEFF" />
             <AppText style={styles.accountEyebrow}>
-              {`Mi cuenta · ${fullName}`}
+              {`Mi cuenta · ${userRut}`}
             </AppText>
           </View>
-          <AppText style={styles.welcomeTitle}>
-            {fullName.trim() ? `Hola, ${fullName.trim()}` : 'Hola'}
+          <AppText style={styles.welcomeTitle} numberOfLines={1}>
+            {`Hola, ${displayName}`}
           </AppText>
           <AppText style={styles.welcomeCopy}>
-            {accountMode === 'Vendedor' ? 'Panel de ventas · Shopping' : 'Tu espacio de compra · Shopping'}
+            {accountMode === 'Vendedor'
+              ? 'Panel de ventas · Shopping'
+              : 'Tu espacio de compra · Shopping'}
           </AppText>
         </View>
         <Pressable
@@ -413,20 +768,34 @@ export default function PurchasesScreen() {
           </View>
         </Pressable>
       </View>
-      <ScrollView contentContainerStyle={styles.homeContent}>
+      <ScrollView
+        contentContainerStyle={styles.homeContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void loadState(true)}
+            tintColor={purple}
+          />
+        }>
         <View style={styles.profileCard}>
           <View style={styles.profileCopy}>
             <AppText style={styles.profileTitle}>Tu perfil</AppText>
             <AppText style={styles.secondaryText}>
-              {fullName} · {email}
+              {displayName}{displayEmail ? ` · ${displayEmail}` : ''}
             </AppText>
           </View>
           <Pressable accessibilityRole="button" onPress={() => setScreen('profile')}>
-            <AppText style={styles.linkText}>Editar　›</AppText>
+            <AppText style={styles.linkText}>Editar ›</AppText>
           </Pressable>
         </View>
-        {accountMode === 'Vendedor' ? (
-          <SellerSalesScreen onSwitchToBuyer={() => setAccountMode('Comprador')} />
+        {accountMode === 'Vendedor' && (user?.canSell || user?.canAdmin) ? (
+          <SellerSalesScreen
+            salesCount={sellerOrders.length}
+            pendingOrdersCount={sellerPendingOrders}
+            activeListingsCount={sellerListingsCount}
+            pendingQuotesCount={sellerPendingQuotes}
+            onSwitchToBuyer={() => setAccountMode('Comprador')}
+          />
         ) : (
           <>
             <View style={styles.stats}>
@@ -451,13 +820,13 @@ export default function PurchasesScreen() {
               <MenuRow
                 icon="history"
                 label="Historial de compras"
-                detail="Consulta y sigue tus pedidos"
+                detail="Consulta y sigue tus pedidos reales"
                 onPress={() => setScreen('orders')}
               />
               <MenuRow
                 icon="undo"
                 label="Devoluciones"
-                detail="Solicitudes y seguimiento"
+                detail={`${returnRequests.length} solicitudes registradas`}
                 onPress={() => {
                   setReturnOrderId(null);
                   setScreen('returns');
@@ -482,8 +851,14 @@ export default function PurchasesScreen() {
               <MenuRow
                 icon="shopping-cart"
                 label="Mi carrito"
-                detail={`${cart.length} productos · ${money(cart.reduce((sum, item) => sum + item.price * item.quantity, 0))}`}
+                detail={`${cart.length} artículos · ${money(cart.reduce((sum, item) => sum + item.price * item.quantity, 0))}`}
                 onPress={() => setScreen('cart')}
+              />
+              <MenuRow
+                icon="location-on"
+                label="Mis direcciones"
+                detail={`${addresses.length} direcciones registradas`}
+                onPress={() => openAddressManager('profile')}
                 last
               />
             </View>
@@ -498,13 +873,19 @@ export default function PurchasesScreen() {
     case 'favorites':
       content = (
         <FavoritesScreen
-          accountName={fullName}
+          accountName={displayName}
           favorites={favorites}
           quoteError={quoteRequestError}
-          onAddToCart={(item) => setCart((current) => addFavoriteToCart(current, item))}
-          onRemove={(id) => setFavorites((current) => removeFavorite(current, id))}
+          onAddToCart={(item) => {
+            const next = addFavoriteToCart(cart, item);
+            void persistCart(next, item.vendor);
+            Alert.alert('Agregado al carrito', `${item.name} se guardó en tu carrito.`);
+          }}
+          onRemove={(id) => {
+            void persistWishlist(removeFavorite(favorites, id));
+          }}
           onBack={() => setScreen('home')}
-          onExplore={() => setScreen('home')}
+          onExplore={() => router.navigate('/catalogo')}
           onRequestQuote={requestQuoteFromFavorites}
           onClearQuoteError={() => setQuoteRequestError(null)}
         />
@@ -513,22 +894,28 @@ export default function PurchasesScreen() {
     case 'cart':
       content = (
         <CartScreen
-          accountName={fullName}
+          accountName={displayName}
           cart={cart}
           favoriteIds={favorites.map((item) => item.id)}
           selectedVendor={selectedVendor}
           quoteError={quoteRequestError}
-          onSelectVendor={setSelectedVendor}
+          onSelectVendor={(vendor) => {
+            setSelectedVendor(vendor);
+            void persistCart(cart, vendor);
+          }}
           onChangeQuantity={changeQuantity}
-          onRemoveItem={(id) => setCart((items) => items.filter((item) => item.id !== id))}
+          onRemoveItem={removeCartItem}
           onToggleFavorite={toggleCartFavorite}
           onContinue={() => {
+            checkoutRequestIdRef.current = generateRequestId();
             setCheckoutError(null);
             setAcceptedTerms(false);
             setScreen('checkout');
           }}
           onRequestQuote={requestQuoteFromCart}
-          onContinueShopping={() => setScreen('home')}
+          onContinueShopping={() =>
+            router.canGoBack() ? router.back() : router.navigate('/catalogo')
+          }
           onClearQuoteError={() => setQuoteRequestError(null)}
         />
       );
@@ -536,7 +923,7 @@ export default function PurchasesScreen() {
     case 'checkout':
       content = (
         <CheckoutScreen
-          accountName={fullName}
+          accountName={displayName}
           items={activeItems}
           vendor={activeGroup?.vendor ?? ''}
           selectedAddress={selectedAddress}
@@ -546,7 +933,9 @@ export default function PurchasesScreen() {
           transferCode={transferCode}
           acceptedTerms={acceptedTerms}
           error={checkoutError}
-          shippingCost={shippingCost}
+          shippingCost={canPreviewCheckout ? (checkoutPreview?.shipping ?? 0) : 0}
+          preview={canPreviewCheckout ? checkoutPreview : null}
+          submitting={submittingCheckout}
           onBack={() => setScreen('cart')}
           onManageAddresses={() => openAddressManager('checkout')}
           onDeliveryModeChange={(mode) => {
@@ -560,28 +949,28 @@ export default function PurchasesScreen() {
           onCardLast4Change={(value) => setCardLast4(value.replace(/\D/g, '').slice(0, 4))}
           onTransferCodeChange={setTransferCode}
           onToggleTerms={() => setAcceptedTerms((accepted) => !accepted)}
-          onConfirm={confirmPurchase}
+          onConfirm={() => void confirmPurchase()}
         />
       );
       break;
     case 'confirmation':
       content = (
         <PurchaseSuccessScreen
-          accountName={fullName}
+          accountName={displayName}
           orderId={lastOrderId}
           total={lastOrderTotal}
           hasOtherItems={cart.length > 0}
           onBack={() => setScreen('home')}
           onViewOrders={() => setScreen('orders')}
           onViewCart={() => setScreen('cart')}
-          onHome={() => setScreen('home')}
+          onHome={() => router.navigate('/')}
         />
       );
       break;
     case 'orders':
       content = (
         <PurchaseHistoryScreen
-          accountName={fullName}
+          accountName={displayName}
           orders={purchaseOrders}
           onBack={() => setScreen('home')}
           onRequestReturn={(order) => {
@@ -594,11 +983,11 @@ export default function PurchasesScreen() {
     case 'returns':
       content = (
         <ReturnsScreen
-          accountName={fullName}
+          accountName={displayName}
           orders={purchaseOrders}
           requests={returnRequests}
           initialOrderId={returnOrderId}
-          onRequestChange={setReturnRequests}
+          onCreateReturn={handleCreateReturn}
           onBack={() => {
             if (returnOrderId) {
               setReturnOrderId(null);
@@ -613,21 +1002,27 @@ export default function PurchasesScreen() {
     case 'quotes':
       content = (
         <QuotationsScreen
-          accountName={fullName}
+          accountName={displayName}
           quotes={quotes}
           onBack={() => setScreen('home')}
           onGoToCart={() => setScreen('cart')}
-          onAcceptQuote={acceptQuote}
+          onAcceptQuote={(quote) => void acceptQuote(quote)}
         />
       );
       break;
     case 'profile':
       content = (
         <ProfileScreen
+          rut={userRut}
           fullName={fullName}
           onFullNameChange={setFullName}
           email={email}
           onEmailChange={setEmail}
+          initialPhones={
+            userPhones.length ? userPhones : user?.telefono ? [user.telefono] : []
+          }
+          birthDate={user?.fechaNacimiento}
+          canSell={Boolean(user?.canSell || user?.canAdmin)}
           addressSummary={profileAddress || 'Agrega una dirección'}
           hasSelectedAddress={Boolean(selectedAddress)}
           role={accountMode === 'Vendedor' ? 'Vender' : 'Comprar'}
@@ -635,6 +1030,7 @@ export default function PurchasesScreen() {
             setAccountMode(role === 'Vender' ? 'Vendedor' : 'Comprador');
             if (role === 'Vender') setScreen('home');
           }}
+          onSaveProfile={handleSaveProfile}
           onBack={() => setScreen('home')}
           onAddresses={() => openAddressManager('profile')}
         />
@@ -643,12 +1039,18 @@ export default function PurchasesScreen() {
     case 'addresses':
       content = (
         <AddressesScreen
-          accountName={fullName}
+          accountName={displayName}
           addresses={addresses}
+          geography={geography}
           selectedAddressId={selectedAddressId}
           returnToCheckout={addressReturnScreen === 'checkout'}
-          onAddressesChange={setAddresses}
-          onSelectAddress={setSelectedAddressId}
+          onSaveAddresses={handleSaveAddresses}
+          onSelectAddress={(id) => {
+            setSelectedAddressId(id);
+            if (id) {
+              void handleSaveAddresses(addresses, id).catch(() => {});
+            }
+          }}
           onBack={() => setScreen(addressReturnScreen)}
           onUseSelectedAddress={() => setScreen('checkout')}
         />
@@ -660,36 +1062,111 @@ export default function PurchasesScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <View style={styles.screen}>{content}</View>
+      <View style={styles.screen}>
+        {content}
+        {savingNotice ? (
+          <View style={styles.savingToast}>
+            <ActivityIndicator size="small" color="#FFFFFF" />
+            <AppText style={styles.savingToastText}>{savingNotice}</AppText>
+          </View>
+        ) : null}
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#ECEEF2' },
+  safeArea: { flex: 1, backgroundColor: '#FAF9FD' },
   screen: {
     flex: 1,
     width: '100%',
-    maxWidth: 390,
-    alignSelf: 'center',
-    marginBottom: 66,
-    backgroundColor: '#E8E4EE',
+    backgroundColor: '#FAF9FD',
+  },
+  centerBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    gap: 12,
   },
   homeScreen: { flex: 1, backgroundColor: '#FAF9FD' },
-  welcomeCard: { minHeight: 103, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 19, paddingVertical: 16, backgroundColor: purple, borderBottomLeftRadius: 19, borderBottomRightRadius: 19 },
+  welcomeCard: {
+    minHeight: 103,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 19,
+    paddingVertical: 16,
+    backgroundColor: purple,
+    borderBottomLeftRadius: 19,
+    borderBottomRightRadius: 19,
+  },
   accountIdentity: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 4 },
   accountEyebrow: { color: '#E5DEFF', fontSize: purchaseTextScale.caption, fontWeight: '600' },
   welcomeTitle: { color: '#FFFFFF', fontSize: purchaseTextScale.pageTitle, fontWeight: '800' },
   welcomeCopy: { color: '#E5DEFF', fontSize: purchaseTextScale.subtitle, marginTop: 2 },
-  cartButton: { width: 43, height: 43, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: purple, borderWidth: 0 },
-  cartBadge: { position: 'absolute', top: -5, right: -5, minWidth: 18, height: 18, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#E94F72', borderWidth: 1.5, borderColor: purple },
+  cartButton: {
+    width: 43,
+    height: 43,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.18)',
+  },
+  cartBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    minWidth: 18,
+    height: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: '#E94F72',
+    borderWidth: 1.5,
+    borderColor: purple,
+  },
   cartBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
-  homeContent: { padding: 17, gap: 12, paddingBottom: 24 },
-  profileCard: { minHeight: 67, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 13, backgroundColor: '#FFFFFF', borderRadius: 14 },
+  homeContent: { padding: 17, gap: 12, paddingBottom: 28 },
+  profileCard: {
+    minHeight: 67,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 13,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#EEEAF5',
+  },
   profileCopy: { flex: 1, gap: 4 },
   profileTitle: { color: '#25243A', fontSize: purchaseTextScale.sectionTitle, fontWeight: '700' },
   secondaryText: { color: muted, fontSize: purchaseTextScale.body, lineHeight: 18 },
   linkText: { color: purple, fontSize: purchaseTextScale.body, fontWeight: '600' },
   stats: { flexDirection: 'row', gap: 9 },
-  menuCard: { paddingHorizontal: 13, borderRadius: 15, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEEAF5' },
+  menuCard: {
+    paddingHorizontal: 13,
+    borderRadius: 15,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#EEEAF5',
+  },
+  savingToast: {
+    position: 'absolute',
+    right: 16,
+    bottom: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#25243A',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  savingToastText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
 });

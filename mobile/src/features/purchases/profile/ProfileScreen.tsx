@@ -16,12 +16,24 @@ type Props = {
   onAddresses: () => void;
   addressSummary: string;
   hasSelectedAddress: boolean;
+  rut: string;
   fullName: string;
   onFullNameChange: (value: string) => void;
   email: string;
   onEmailChange: (value: string) => void;
+  initialPhones?: string[];
+  birthDate?: string | null;
+  canSell?: boolean;
   role: 'Comprar' | 'Vender';
   onRoleChange: (role: 'Comprar' | 'Vender') => void;
+  onSaveProfile: (payload: {
+    fullName: string;
+    email: string;
+    birthDay: string;
+    birthMonth: string;
+    birthYear: string;
+    phones: { number: string }[];
+  }) => Promise<void>;
 };
 
 type Phone = {
@@ -49,24 +61,51 @@ export default function ProfileScreen({
   onAddresses,
   addressSummary,
   hasSelectedAddress,
+  rut,
   fullName,
   onFullNameChange,
   email,
   onEmailChange,
+  initialPhones = [],
+  birthDate,
+  canSell = false,
   role,
   onRoleChange,
+  onSaveProfile,
 }: Props) {
   const [emailEditable, setEmailEditable] = useState(false);
-  const [phones, setPhones] = useState<Phone[]>([
-    { id: 'phone-1', number: '998765432', label: 'Principal' },
-    { id: 'phone-2', number: '912345678', label: 'Secundario' },
-  ]);
+  const [phones, setPhones] = useState<Phone[]>(() => {
+    const cleaned = initialPhones
+      .map((item) => normalizeChileanPhone(item))
+      .filter((item) => item.length > 0);
+    if (!cleaned.length) {
+      return [];
+    }
+    return cleaned.map((number, index) => ({
+      id: `phone-${index + 1}`,
+      number,
+      label: index === 0 ? 'Principal' : 'Secundario',
+    }));
+  });
   const [editingPhoneId, setEditingPhoneId] = useState<string | null>(null);
   const [addingPhone, setAddingPhone] = useState(false);
   const [phoneDraft, setPhoneDraft] = useState('');
-  const [birthDay, setBirthDay] = useState('14');
-  const [birthMonth, setBirthMonth] = useState('Marzo');
-  const [birthYear, setBirthYear] = useState('1990');
+  const parsedBirth = (() => {
+    if (birthDate && /^\d{4}-\d{2}-\d{2}/.test(birthDate)) {
+      const [y, m, d] = birthDate.slice(0, 10).split('-');
+      const monthIdx = Math.max(0, Math.min(11, Number(m) - 1));
+      return {
+        day: String(Number(d) || 1),
+        month: months[monthIdx] || 'Enero',
+        year: y,
+      };
+    }
+    return { day: '1', month: 'Enero', year: '1995' };
+  })();
+  const [birthDay, setBirthDay] = useState(parsedBirth.day);
+  const [birthMonth, setBirthMonth] = useState(parsedBirth.month);
+  const [birthYear, setBirthYear] = useState(parsedBirth.year);
+  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<SaveNotice | null>(null);
   const today = new Date();
   const currentYear = today.getFullYear();
@@ -112,7 +151,7 @@ export default function ProfileScreen({
     setNotice(null);
   };
 
-  const saveProfile = () => {
+  const saveProfile = async () => {
     const errors: string[] = [];
     const enteredPhones = phones.filter((phone) => phone.number.length > 0);
 
@@ -135,10 +174,29 @@ export default function ProfileScreen({
       return;
     }
 
-    setNotice({ tone: 'success', message: 'Cambios guardados con éxito.' });
-    setEmailEditable(false);
-    setEditingPhoneId(null);
-    setAddingPhone(false);
+    setSaving(true);
+    setNotice(null);
+    try {
+      await onSaveProfile({
+        fullName: fullName.trim(),
+        email: email.trim(),
+        birthDay,
+        birthMonth,
+        birthYear,
+        phones: enteredPhones.map((phone) => ({ number: `+56${phone.number}` })),
+      });
+      setNotice({ tone: 'success', message: 'Cambios guardados en PostgreSQL con éxito.' });
+      setEmailEditable(false);
+      setEditingPhoneId(null);
+      setAddingPhone(false);
+    } catch (error) {
+      setNotice({
+        tone: 'error',
+        message: error instanceof Error ? error.message : 'No se pudo actualizar tu perfil.',
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -168,21 +226,25 @@ export default function ProfileScreen({
         keyboardShouldPersistTaps="handled">
         <Text style={styles.intro}>Administra y actualiza los datos de tu cuenta.</Text>
 
-        <View style={styles.roleSwitch}>
-          <RoleButton
-            active={role === 'Comprar'}
-            icon="shopping-cart"
-            label="Comprar"
-            onPress={() => onRoleChange('Comprar')}
-          />
-          <RoleButton
-            active={role === 'Vender'}
-            icon="store"
-            label="Vender"
-            onPress={() => onRoleChange('Vender')}
-          />
-        </View>
-        <Text style={styles.roleHint}>Puedes cambiar de rol en cualquier momento.</Text>
+        {canSell ? (
+          <>
+            <View style={styles.roleSwitch}>
+              <RoleButton
+                active={role === 'Comprar'}
+                icon="shopping-cart"
+                label="Comprar"
+                onPress={() => onRoleChange('Comprar')}
+              />
+              <RoleButton
+                active={role === 'Vender'}
+                icon="store"
+                label="Vender"
+                onPress={() => onRoleChange('Vender')}
+              />
+            </View>
+            <Text style={styles.roleHint}>Puedes alternar entre vista comprador y vendedor.</Text>
+          </>
+        ) : null}
 
         <View style={styles.card}>
           <View style={styles.cardTitleRow}>
@@ -211,7 +273,7 @@ export default function ProfileScreen({
               <FieldLabel>RUT (no editable)</FieldLabel>
               <TextInput
                 editable={false}
-                defaultValue="12.345.678-9"
+                value={rut}
                 style={[styles.input, styles.readOnlyInput]}
               />
             </View>
@@ -438,12 +500,15 @@ export default function ProfileScreen({
         ) : null}
         <Pressable
           accessibilityRole="button"
+          disabled={saving}
           onPress={saveProfile}
           style={({ pressed }) => [
             styles.saveButton,
-            pressed && styles.pressed,
+            (pressed || saving) && styles.pressed,
           ]}>
-          <Text style={styles.saveButtonText}>Guardar cambios</Text>
+          <Text style={styles.saveButtonText}>
+            {saving ? 'Guardando…' : 'Guardar cambios'}
+          </Text>
         </Pressable>
       </View>
     </View>
@@ -575,8 +640,6 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     width: '100%',
-    maxWidth: 390,
-    alignSelf: 'center',
     backgroundColor: '#FAF9FD',
   },
   header: {

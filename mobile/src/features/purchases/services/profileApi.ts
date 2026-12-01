@@ -5,7 +5,7 @@ export function saveAddress(
   address: PurchaseAddress,
 ): PurchaseAddress[] {
   if (addresses.some((item) => item.id === address.id)) {
-    return addresses.map((item) => item.id === address.id ? address : item);
+    return addresses.map((item) => (item.id === address.id ? address : item));
   }
   return [...addresses, address];
 }

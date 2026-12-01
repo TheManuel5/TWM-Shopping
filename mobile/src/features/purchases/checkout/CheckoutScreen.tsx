@@ -9,6 +9,7 @@ import {
 import OrdersReturnsHeader from '../OrdersReturnsHeader';
 import type {
   CartItem,
+  CheckoutPreview,
   DeliveryMode,
   PaymentMethod,
   PurchaseAddress,
@@ -41,6 +42,8 @@ export default function CheckoutScreen({
   acceptedTerms,
   error,
   shippingCost,
+  preview,
+  submitting = false,
   onBack,
   onManageAddresses,
   onDeliveryModeChange,
@@ -61,6 +64,8 @@ export default function CheckoutScreen({
   acceptedTerms: boolean;
   error: string | null;
   shippingCost: number;
+  preview?: CheckoutPreview | null;
+  submitting?: boolean;
   onBack: () => void;
   onManageAddresses: () => void;
   onDeliveryModeChange: (mode: DeliveryMode) => void;
@@ -70,9 +75,13 @@ export default function CheckoutScreen({
   onToggleTerms: () => void;
   onConfirm: () => void;
 }) {
-  const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const total = subtotal + shippingCost;
-  const net = Math.round(total / 1.19);
+  const localSubtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const subtotal = preview?.subtotal ?? localSubtotal;
+  const discount = preview?.discount ?? 0;
+  const resolvedShipping = preview?.shipping ?? shippingCost;
+  const total = preview?.total ?? subtotal - discount + resolvedShipping;
+  const net = preview?.net ?? Math.round((subtotal - discount) / 1.19);
+  const iva = preview?.iva ?? Math.max(0, subtotal - discount - net);
   const deliveryComplete = deliveryMode === 'Retiro' || Boolean(selectedAddress);
   const paymentComplete = paymentMethod === 'Tarjeta'
     ? /^\d{4}$/.test(cardLast4)
@@ -256,7 +265,7 @@ export default function CheckoutScreen({
             <AppText style={styles.vendorName}>{vendor || 'Vendedor'}</AppText>
           </View>
           {items.map((item) => (
-            <View key={item.id} style={styles.itemRow}>
+            <View key={item.key} style={styles.itemRow}>
               <AppText style={styles.itemName} numberOfLines={1}>
                 {item.quantity} × {item.name}
               </AppText>
@@ -265,13 +274,14 @@ export default function CheckoutScreen({
           ))}
           <View style={styles.divider} />
           <PriceRow label="Subtotal" value={money(subtotal)} />
+          {discount > 0 ? <PriceRow label="Descuento aplicado" value={`-${money(discount)}`} /> : null}
           <PriceRow
             label={deliveryMode === 'Despacho' ? 'Despacho' : 'Retiro con el vendedor'}
-            value={shippingCost ? money(shippingCost) : 'Sin costo'}
+            value={resolvedShipping ? money(resolvedShipping) : 'Sin costo'}
           />
           <View style={styles.divider} />
           <PriceRow label="Valor neto" value={money(net)} />
-          <PriceRow label="IVA (19 %)" value={money(total - net)} />
+          <PriceRow label="IVA (19 %)" value={money(iva)} />
           <View style={styles.totalSummary}>
             <AppText style={styles.totalLabel}>Total a pagar</AppText>
             <AppText style={styles.totalAmount}>{money(total)}</AppText>
@@ -291,8 +301,9 @@ export default function CheckoutScreen({
           </AppText>
         </Pressable>
         <PrimaryButton
-          label={`Confirmar y pagar ${money(total)}`}
+          label={submitting ? 'Procesando compra…' : `Confirmar y pagar ${money(total)}`}
           disabled={
+            submitting ||
             !acceptedTerms ||
             !items.length ||
             !deliveryComplete ||

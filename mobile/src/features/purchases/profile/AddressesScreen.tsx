@@ -1,5 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -8,10 +8,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import type { GeographyCollection } from '@/services/api';
 import OrdersReturnsHeader from '../OrdersReturnsHeader';
 import { CHILE_GEOGRAPHY } from './chileGeography';
 import type { PurchaseAddress } from '../purchaseTypes';
-import { deleteAddress, saveAddress } from '../services/profileApi';
+import { saveAddress } from '../services/profileApi';
 import {
   AppText,
   EmptyState,
@@ -31,19 +32,21 @@ function lettersAndSpaces(value: string) {
 
 export default function AddressesScreen({
   addresses,
+  geography,
   accountName,
   selectedAddressId,
   returnToCheckout = false,
-  onAddressesChange,
+  onSaveAddresses,
   onSelectAddress,
   onBack,
   onUseSelectedAddress,
 }: {
   addresses: PurchaseAddress[];
+  geography?: GeographyCollection;
   accountName: string;
   selectedAddressId: string | null;
   returnToCheckout?: boolean;
-  onAddressesChange: (addresses: PurchaseAddress[]) => void;
+  onSaveAddresses: (addresses: PurchaseAddress[], primaryId: string | null) => Promise<void>;
   onSelectAddress: (id: string | null) => void;
   onBack: () => void;
   onUseSelectedAddress?: () => void;
@@ -59,17 +62,47 @@ export default function AddressesScreen({
   const [departmentInput, setDepartmentInput] = useState('');
   const [referenceInput, setReferenceInput] = useState('');
   const [geoPicker, setGeoPicker] = useState<GeographyField | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const geoTree = useMemo(() => {
+    if (!geography?.regions?.length) return CHILE_GEOGRAPHY;
+    const regionById = new Map(geography.regions.map((r) => [r.id, r.nombre]));
+    const provinceById = new Map(
+      geography.provinces.map((p) => [p.id, { name: p.nombre, regionId: p.id_region }]),
+    );
+    const tree: Record<string, Record<string, string[]>> = {};
+    for (const region of geography.regions) {
+      tree[region.nombre] = {};
+    }
+    for (const province of geography.provinces) {
+      const regionName = regionById.get(province.id_region);
+      if (regionName) {
+        tree[regionName] = tree[regionName] || {};
+        tree[regionName][province.nombre] = [];
+      }
+    }
+    for (const commune of geography.communes) {
+      const prov = provinceById.get(commune.id_provincia);
+      const regionName = prov ? regionById.get(prov.regionId) : undefined;
+      if (regionName && prov) {
+        tree[regionName][prov.name] = tree[regionName][prov.name] || [];
+        tree[regionName][prov.name].push(commune.nombre);
+      }
+    }
+    return tree;
+  }, [geography]);
 
   const selectedAddress = addresses.find((address) => address.id === selectedAddressId);
   const geographyOptions = geoPicker === 'region'
-    ? Object.keys(CHILE_GEOGRAPHY)
+    ? Object.keys(geoTree)
     : geoPicker === 'province'
-      ? Object.keys(CHILE_GEOGRAPHY[regionInput] ?? {})
+      ? Object.keys(geoTree[regionInput] ?? {})
       : geoPicker === 'commune'
-        ? CHILE_GEOGRAPHY[regionInput]?.[provinceInput] ?? []
+        ? geoTree[regionInput]?.[provinceInput] ?? []
         : [];
   const addressGeographyIsValid = Boolean(
-    CHILE_GEOGRAPHY[regionInput]?.[provinceInput]?.includes(communeInput),
+    geoTree[regionInput]?.[provinceInput]?.includes(communeInput),
   );
 
   const openAddressEditor = (address?: PurchaseAddress) => {
@@ -83,37 +116,33 @@ export default function AddressesScreen({
     setDepartmentInput(address?.department ?? '');
     setReferenceInput(address?.reference ?? '');
     setGeoPicker(null);
+    setSaveError(null);
     setFormOpen(true);
   };
 
   const closeEditor = () => {
     setFormOpen(false);
     setEditingAddressId(null);
+    setSaveError(null);
   };
 
   const selectGeography = (field: GeographyField, value: string) => {
     if (field === 'region') {
-      const provinces = CHILE_GEOGRAPHY[value] ?? {};
+      const provinces = geoTree[value] ?? {};
       const province = Object.keys(provinces)[0] ?? '';
       setRegionInput(value);
       setProvinceInput(province);
       setCommuneInput(provinces[province]?.[0] ?? '');
     } else if (field === 'province') {
       setProvinceInput(value);
-      setCommuneInput(CHILE_GEOGRAPHY[regionInput]?.[value]?.[0] ?? '');
+      setCommuneInput(geoTree[regionInput]?.[value]?.[0] ?? '');
     } else {
       setCommuneInput(value);
     }
     setGeoPicker(null);
   };
 
-  const handleDeleteAddress = (id: string) => {
-    const remaining = deleteAddress(addresses, id);
-    onAddressesChange(remaining);
-    if (selectedAddressId === id) onSelectAddress(remaining[0]?.id ?? null);
-  };
-
-  const saveEditedAddress = () => {
+  const saveEditedAddress = async () => {
     const requiredFields = [
       addressLabel,
       regionInput,
@@ -124,20 +153,31 @@ export default function AddressesScreen({
     ];
     if (requiredFields.some((value) => !value.trim()) || !addressGeographyIsValid) return;
 
+    const matchedCommune = geography?.communes.find((c) => c.nombre === communeInput.trim());
     const updatedAddress: PurchaseAddress = {
-      id: editingAddressId ?? `address-${Date.now()}`,
+      id: editingAddressId ?? `new-${Date.now()}`,
       label: addressLabel.trim(),
       region: regionInput.trim(),
       province: provinceInput.trim(),
       commune: communeInput.trim(),
+      communeId: matchedCommune?.id,
       street: streetInput.trim(),
       number: numberInput.trim(),
       department: departmentInput.trim(),
       reference: referenceInput.trim(),
+      primary: true,
     };
-    onAddressesChange(saveAddress(addresses, updatedAddress));
-    onSelectAddress(updatedAddress.id);
-    closeEditor();
+    const nextList = saveAddress(addresses, updatedAddress);
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSaveAddresses(nextList, updatedAddress.id);
+      closeEditor();
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'No se pudo guardar la dirección.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -220,9 +260,21 @@ export default function AddressesScreen({
                 style={styles.textArea}
               />
             </View>
+            {saveError ? (
+              <AppText style={{ color: '#A52B2B', fontSize: 12, fontWeight: '600' }}>
+                {saveError}
+              </AppText>
+            ) : null}
             <PrimaryButton
-              label={editingAddressId ? 'Guardar cambios' : 'Guardar dirección'}
+              label={
+                saving
+                  ? 'Guardando…'
+                  : editingAddressId
+                    ? 'Guardar cambios'
+                    : 'Guardar dirección'
+              }
               disabled={
+                saving ||
                 !addressLabel.trim() ||
                 !regionInput.trim() ||
                 !provinceInput.trim() ||
@@ -253,13 +305,6 @@ export default function AddressesScreen({
                           onPress={() => openAddressEditor(address)}
                           style={styles.addressIconButton}>
                           <MaterialIcons name="edit" size={17} color={purple} />
-                        </Pressable>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Eliminar dirección ${address.label}`}
-                          onPress={() => handleDeleteAddress(address.id)}
-                          style={styles.addressIconButton}>
-                          <MaterialIcons name="delete-outline" size={18} color={muted} />
                         </Pressable>
                         {selected ? (
                           <View

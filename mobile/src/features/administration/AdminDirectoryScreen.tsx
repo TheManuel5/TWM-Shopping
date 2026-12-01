@@ -108,6 +108,7 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('Todos');
   const [roleFilter, setRoleFilter] = useState('Todos');
+  const [visibleCount, setVisibleCount] = useState(20);
   const [selectedId, setSelectedId] = useState('');
 
   const [userDraft, setUserDraft] = useState<ManagedUser | null>(null);
@@ -371,32 +372,47 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
 
         <SearchBar
           value={query}
-          onChangeText={setQuery}
+          onChangeText={(value) => {
+            setQuery(value);
+            setVisibleCount(20);
+          }}
           placeholder="Buscar por nombre, RUT, correo o teléfono..."
         />
 
         <FilterChips
           options={isCompany ? COMPANY_STATUSES : USER_STATUSES}
           selected={statusFilter}
-          onSelect={setStatusFilter}
+          onSelect={(value) => {
+            setStatusFilter(value);
+            setVisibleCount(20);
+          }}
         />
 
         {!isCompany && (
           <FilterChips
             options={USER_ROLES}
             selected={roleFilter}
-            onSelect={setRoleFilter}
+            onSelect={(value) => {
+              setRoleFilter(value);
+              setVisibleCount(20);
+            }}
           />
         )}
 
         {actionError ? <Text style={uiStyles.errorText}>{actionError}</Text> : null}
+
+        <Text style={uiStyles.hintText}>
+          Mostrando {Math.min(visibleCount, filtered.length)} de {filtered.length}{' '}
+          {isCompany ? 'empresas' : 'usuarios'}
+        </Text>
 
         {filtered.length === 0 ? (
           <Card style={{ alignItems: 'center', paddingVertical: 24 }}>
             <Text style={uiStyles.hintText}>No se encontraron registros.</Text>
           </Card>
         ) : (
-          filtered.map((row) => {
+          <>
+            {filtered.slice(0, visibleCount).map((row) => {
             const expanded = selectedId === row.id;
             const active = row.status === 'Activo' || row.status === 'Activa';
             const userRow = row as ManagedUser;
@@ -482,7 +498,15 @@ export function AdminDirectoryScreen({ kind }: { kind: 'users' | 'companies' }) 
                 )}
               </Card>
             );
-          })
+          })}
+            {visibleCount < filtered.length ? (
+              <ActionButton
+                label={`Ver más (${Math.min(20, filtered.length - visibleCount)} de ${filtered.length - visibleCount} restantes)`}
+                variant="outline"
+                onPress={() => setVisibleCount((n) => n + 20)}
+              />
+            ) : null}
+          </>
         )}
 
         <Modal

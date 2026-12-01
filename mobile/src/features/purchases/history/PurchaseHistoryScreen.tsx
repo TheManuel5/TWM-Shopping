@@ -1,5 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
   Alert,
@@ -322,10 +323,11 @@ function TrackOrder({
           </Pressable>
           {paymentExpanded ? (
             <View style={styles.paymentDetails}>
-              <DetailRow label="Productos" value={money(order.total - order.shipping)} />
+              <DetailRow label="Productos" value={money(order.subtotal ?? order.total - order.shipping)} />
+              {order.discount ? <DetailRow label="Descuento" value={`-${money(order.discount)}`} /> : null}
               <DetailRow label="Despacho" value={money(order.shipping)} />
-              <DetailRow label="Valor neto" value={money(Math.round(order.total / 1.19))} />
-              <DetailRow label="IVA (19 %)" value={money(order.total - Math.round(order.total / 1.19))} />
+              <DetailRow label="Valor neto" value={money(order.net ?? Math.round((order.total - order.shipping) / 1.19))} />
+              <DetailRow label="IVA (19 %)" value={money(order.iva ?? Math.max(0, order.total - order.shipping - Math.round((order.total - order.shipping) / 1.19)))} />
               {order.cardLast4 ? <DetailRow label="Tarjeta" value={`•••• ${order.cardLast4}`} /> : null}
               {order.transferCode ? <DetailRow label="Código de transferencia" value={order.transferCode} /> : null}
             </View>
@@ -335,7 +337,15 @@ function TrackOrder({
             <Text style={styles.primaryButtonText}>Descargar comprobante</Text>
           </Pressable>
           <Pressable
-            onPress={() => Alert.alert('Mensajes', 'La mensajería del vendedor todavía no está conectada en esta versión móvil.')}
+            onPress={() =>
+              router.push({
+                pathname: '/mensajes',
+                params: {
+                  productId: order.products[0]?.id || '',
+                  sellerRut: order.sellerRut || '',
+                },
+              })
+            }
             style={styles.outlineButton}>
             <MaterialIcons name="chat" size={18} color={purple} />
             <Text style={styles.outlineButtonText}>Contactar vendedor</Text>
@@ -368,7 +378,7 @@ export default function PurchaseHistoryScreen({
 }) {
   const [filter, setFilter] = useState('Todas');
   const [query, setQuery] = useState('');
-  const [visibleCount, setVisibleCount] = useState(10);
+  const [visibleCount, setVisibleCount] = useState(20);
   const [trackingOrder, setTrackingOrder] = useState<PurchaseOrder | null>(null);
   const filters = ['Todas', 'En curso', 'Entregadas'];
   const matchingOrders = useMemo(() => {
@@ -416,14 +426,14 @@ export default function PurchaseHistoryScreen({
           searchPlaceholder="Buscar pedidos, tiendas o productos..."
           onSearchChange={(value) => {
             setQuery(value);
-            setVisibleCount(10);
+            setVisibleCount(20);
           }}
           selectedFilter={filter}
           filters={filterOptions}
           onSelectFilter={(value) => {
             if (filters.includes(value)) {
               setFilter(value);
-              setVisibleCount(10);
+              setVisibleCount(20);
             }
           }}
         />
@@ -451,9 +461,9 @@ export default function PurchaseHistoryScreen({
         {filteredCount > visibleOrders.length ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => setVisibleCount((count) => count + 10)}
+            onPress={() => setVisibleCount((count) => count + 20)}
             style={styles.moreButton}>
-            <Text style={styles.returnButtonText}>Ver {Math.min(10, filteredCount - visibleOrders.length)} más</Text>
+            <Text style={styles.returnButtonText}>Ver más ({Math.min(20, filteredCount - visibleOrders.length)} de {filteredCount - visibleOrders.length} restantes)</Text>
             <MaterialIcons name="expand-more" size={19} color={purple} />
           </Pressable>
         ) : null}

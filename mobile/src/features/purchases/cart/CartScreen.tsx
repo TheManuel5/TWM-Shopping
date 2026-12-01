@@ -40,14 +40,15 @@ export default function CartScreen({
   selectedVendor: string;
   quoteError: string | null;
   onSelectVendor: (vendor: string) => void;
-  onChangeQuantity: (id: number, change: number) => void;
-  onRemoveItem: (id: number) => void;
+  onChangeQuantity: (key: string, change: number) => void;
+  onRemoveItem: (key: string) => void;
   onToggleFavorite: (item: CartItem) => void;
-  favoriteIds: number[];
+  favoriteIds: string[];
   onContinue: () => void;
   onRequestQuote: () => void;
   onContinueShopping: () => void;
   onClearQuoteError: () => void;
+  busy?: boolean;
 }) {
   const groups = Array.from(new Set(cart.map((item) => item.vendor))).map((vendor) => ({
     vendor,
@@ -131,7 +132,7 @@ export default function CartScreen({
                     <View style={styles.vendorItems}>
                       {group.items.map((item, index) => (
                         <View
-                          key={item.id}
+                          key={item.key}
                           style={[
                             styles.productRow,
                             index === group.items.length - 1 && styles.lastProductRow,
@@ -151,7 +152,7 @@ export default function CartScreen({
                                   <Pressable
                                     accessibilityRole="button"
                                     accessibilityLabel={`Disminuir cantidad de ${item.name}`}
-                                    onPress={() => onChangeQuantity(item.id, -1)}
+                                    onPress={() => onChangeQuantity(item.key, -1)}
                                     style={styles.quantityAction}>
                                     <MaterialIcons name="remove" size={17} color={purple} />
                                   </Pressable>
@@ -159,7 +160,7 @@ export default function CartScreen({
                                   <Pressable
                                     accessibilityRole="button"
                                     accessibilityLabel={`Aumentar cantidad de ${item.name}`}
-                                    onPress={() => onChangeQuantity(item.id, 1)}
+                                    onPress={() => onChangeQuantity(item.key, 1)}
                                     style={styles.quantityAction}>
                                     <MaterialIcons name="add" size={17} color={purple} />
                                   </Pressable>
@@ -180,7 +181,7 @@ export default function CartScreen({
                                   accessibilityLabel={`Quitar ${item.name} del carrito`}
                                   onPress={() => {
                                     onClearQuoteError();
-                                    onRemoveItem(item.id);
+                                    onRemoveItem(item.key);
                                   }}
                                   style={styles.removeButton}>
                                   <MaterialIcons name="delete-outline" size={18} color={muted} />
@@ -222,7 +223,7 @@ export default function CartScreen({
               title="Tu carrito está vacío"
               description="Explora el catálogo y agrega productos o servicios para comenzar tu compra."
             />
-            <OutlineButton label="Volver a mi cuenta" onPress={onContinueShopping} />
+            <OutlineButton label="Explorar catálogo" onPress={onContinueShopping} />
           </>
         )}
       </ScrollView>

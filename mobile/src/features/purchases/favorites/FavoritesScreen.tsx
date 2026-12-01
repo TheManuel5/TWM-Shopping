@@ -48,7 +48,7 @@ export default function FavoritesScreen({
   accountName: string;
   quoteError: string | null;
   onAddToCart: (item: CartItem) => void;
-  onRemove: (id: number) => void;
+  onRemove: (id: string) => void;
   onBack: () => void;
   onExplore: () => void;
   onRequestQuote: (items: CartItem[]) => void;
@@ -58,7 +58,8 @@ export default function FavoritesScreen({
   const [category, setCategory] = useState('Todas las categorías');
   const [vendor, setVendor] = useState('Todos los vendedores');
   const [sort, setSort] = useState('recent');
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [visibleCount, setVisibleCount] = useState(20);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [picker, setPicker] = useState<FilterPicker | null>(null);
 
   const products = useMemo(
@@ -112,14 +113,14 @@ export default function FavoritesScreen({
     setPicker(null);
   };
 
-  const toggleSelection = (id: number) => {
+  const toggleSelection = (id: string) => {
     onClearQuoteError();
     setSelectedIds((current) =>
       current.includes(id) ? current.filter((value) => value !== id) : [...current, id],
     );
   };
 
-  const removeFavorite = (id: number) => {
+  const removeFavorite = (id: string) => {
     setSelectedIds((current) => current.filter((value) => value !== id));
     onRemove(id);
   };
@@ -191,60 +192,68 @@ export default function FavoritesScreen({
         </View>
 
         {visibleItems.length ? (
-          visibleItems.map((item) => {
-            const selected = selectedIds.includes(item.id);
-            return (
-              <View key={item.id} style={[styles.productCard, selected && styles.productCardSelected]}>
-                <View style={[styles.imagePanel, { backgroundColor: item.color }]}>
-                  <AppText style={styles.productEmoji}>{item.emoji}</AppText>
-                  <Pressable
-                    accessibilityRole="checkbox"
-                    accessibilityLabel={`Incluir ${item.name} en cotización`}
-                    accessibilityState={{ checked: selected }}
-                    onPress={() => toggleSelection(item.id)}
-                    style={[styles.selectButton, selected && styles.selectButtonSelected]}>
-                    <MaterialIcons
-                      name={selected ? 'check' : 'radio-button-unchecked'}
-                      size={selected ? 17 : 19}
-                      color={selected ? '#FFFFFF' : '#77768A'}
-                    />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Quitar ${item.name} de favoritos`}
-                    onPress={() => removeFavorite(item.id)}
-                    style={styles.favoriteButton}>
-                    <MaterialIcons name="favorite" size={20} color={purple} />
-                  </Pressable>
-                </View>
-                <View style={styles.productInfo}>
-                  <AppText style={styles.productName}>{item.name}</AppText>
-                  <AppText style={styles.productDetail}>{item.detail}</AppText>
-                  <View style={styles.priceRow}>
-                    <AppText style={styles.price}>{money(item.price)}</AppText>
-                    {item.originalPrice && item.originalPrice > item.price ? (
-                      <>
-                        <View style={styles.offerBadge}>
-                          <AppText style={styles.offerText}>Oferta</AppText>
-                        </View>
-                        <AppText style={styles.originalPrice}>{money(item.originalPrice)}</AppText>
-                      </>
-                    ) : null}
+          <>
+            {visibleItems.slice(0, visibleCount).map((item) => {
+              const selected = selectedIds.includes(item.id);
+              return (
+                <View key={item.id} style={[styles.productCard, selected && styles.productCardSelected]}>
+                  <View style={[styles.imagePanel, { backgroundColor: item.color }]}>
+                    <AppText style={styles.productEmoji}>{item.emoji}</AppText>
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityLabel={`Incluir ${item.name} en cotización`}
+                      accessibilityState={{ checked: selected }}
+                      onPress={() => toggleSelection(item.id)}
+                      style={[styles.selectButton, selected && styles.selectButtonSelected]}>
+                      <MaterialIcons
+                        name={selected ? 'check' : 'radio-button-unchecked'}
+                        size={selected ? 17 : 19}
+                        color={selected ? '#FFFFFF' : '#77768A'}
+                      />
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Quitar ${item.name} de favoritos`}
+                      onPress={() => removeFavorite(item.id)}
+                      style={styles.favoriteButton}>
+                      <MaterialIcons name="favorite" size={20} color={purple} />
+                    </Pressable>
                   </View>
-                  {quoteError && selected ? (
-                    <AppText style={styles.errorText}>{quoteError}</AppText>
-                  ) : null}
-                  <PrimaryButton
-                    label="Agregar al carrito"
-                    onPress={() => {
-                      onClearQuoteError();
-                      onAddToCart(item);
-                    }}
-                  />
+                  <View style={styles.productInfo}>
+                    <AppText style={styles.productName}>{item.name}</AppText>
+                    <AppText style={styles.productDetail}>{item.detail}</AppText>
+                    <View style={styles.priceRow}>
+                      <AppText style={styles.price}>{money(item.price)}</AppText>
+                      {item.originalPrice && item.originalPrice > item.price ? (
+                        <>
+                          <View style={styles.offerBadge}>
+                            <AppText style={styles.offerText}>Oferta</AppText>
+                          </View>
+                          <AppText style={styles.originalPrice}>{money(item.originalPrice)}</AppText>
+                        </>
+                      ) : null}
+                    </View>
+                    {quoteError && selected ? (
+                      <AppText style={styles.errorText}>{quoteError}</AppText>
+                    ) : null}
+                    <PrimaryButton
+                      label="Agregar al carrito"
+                      onPress={() => {
+                        onClearQuoteError();
+                        onAddToCart(item);
+                      }}
+                    />
+                  </View>
                 </View>
-              </View>
-            );
-          })
+              );
+            })}
+            {visibleCount < visibleItems.length ? (
+              <PrimaryButton
+                label={`Ver más (${Math.min(20, visibleItems.length - visibleCount)} restantes)`}
+                onPress={() => setVisibleCount((n) => n + 20)}
+              />
+            ) : null}
+          </>
         ) : (
           <EmptyState
             title={favorites.length ? 'No hay favoritos con estos filtros' : 'Aún no tienes favoritos'}
