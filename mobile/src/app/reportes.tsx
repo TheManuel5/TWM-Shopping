@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Chip, Header, Message, Page } from '@/components/shopping/ui';
+import { DatePickerField } from '@/components/shopping/DatePickerField';
 import { AuthGuard } from '@/features/auth/AuthGuard';
 import { exportPdfDocument } from '@/features/purchases/services/pdfExport';
 import { apiGet } from '@/services/api';
@@ -107,16 +108,22 @@ function ReportsContent() {
             ))}
           </View>
           <View style={s.row}>
-            <View style={s.field}>
-              <Text style={s.label}>Desde</Text>
-              <TextInput accessibilityLabel="Fecha desde" placeholder="AAAA-MM-DD" placeholderTextColor={c.muted}
-                value={from} onChangeText={setFrom} maxLength={10} style={s.input} />
-            </View>
-            <View style={s.field}>
-              <Text style={s.label}>Hasta</Text>
-              <TextInput accessibilityLabel="Fecha hasta" placeholder="AAAA-MM-DD" placeholderTextColor={c.muted}
-                value={to} onChangeText={setTo} maxLength={10} style={s.input} />
-            </View>
+            <DatePickerField
+              label="Desde"
+              accessibilityLabel="Fecha desde"
+              value={from}
+              onChange={setFrom}
+              clearable
+              style={s.field}
+            />
+            <DatePickerField
+              label="Hasta"
+              accessibilityLabel="Fecha hasta"
+              value={to}
+              onChange={setTo}
+              clearable
+              style={s.field}
+            />
           </View>
           <Text style={s.label}>Cliente, producto o tienda</Text>
           <TextInput accessibilityLabel="Cliente, producto o tienda" value={query} onChangeText={setQuery}

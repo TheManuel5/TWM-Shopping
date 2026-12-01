@@ -24,10 +24,19 @@ test("valida y formatea RUT chileno con dígito verificador numérico y K", () =
 
 test("valida fecha de nacimiento y teléfono chileno", () => {
   assert.equal(isValidBirthDate("1995-03-14"), true);
-  assert.equal(isValidBirthDate("1939-12-31"), false);
+  assert.equal(isValidBirthDate("1939-12-31"), true);
   assert.equal(isValidBirthDate("2099-01-01"), false);
   assert.equal(isValidBirthDate("14-03-1995"), false);
   assert.equal(limitChileanPhone("+56 9 1234-5678"), "+56912345678");
+  assert.equal(limitChileanPhone("91234567899"), "912345678");
+  assert.equal(
+    validateRegisterStep2({
+      rut: "20.000.001-3",
+      telefono: "12345678",
+      fechaNacimiento: "1995-03-14",
+    }).telefono,
+    "Ingresa un teléfono válido.",
+  );
 });
 
 test("valida formulario de login", () => {
@@ -63,5 +72,29 @@ test("valida las tres etapas de registro", () => {
       streetNumber: "1234",
     }),
     {},
+  );
+  assert.equal(
+    validateRegisterStep3({
+      communeId: 12,
+      street: "Calle",
+      streetNumber: "1",
+    }).street,
+    undefined,
+  );
+  assert.equal(
+    validateRegisterStep3({
+      communeId: 12,
+      street: "Av X",
+      streetNumber: "1",
+    }).street,
+    "Ingresa una dirección más completa.",
+  );
+  assert.equal(
+    validateRegisterStep3({
+      communeId: 12,
+      street: "Calle Uno",
+      streetNumber: "1000000",
+    }).streetNumber,
+    "Ingresa un número de dirección válido.",
   );
 });

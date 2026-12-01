@@ -1,5 +1,5 @@
 export const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-export const phonePattern = /^\+?[0-9 ()-]{8,18}$/;
+export const phonePattern = /^(?:\+?56[\s-]?[2-9](?:[\s-]?\d){8}|[2-9](?:[\s-]?\d){8})$/;
 
 export function cleanRut(value: string): string {
   const cleaned = value.replace(/[^0-9kK]/g, '').toUpperCase();
@@ -44,11 +44,11 @@ export function isValidRut(value: string): boolean {
 }
 
 export function limitChileanPhone(value: string): string {
-  const trimmed = value.trimStart();
-  const hasPlus = trimmed.startsWith('+');
-  const digits = trimmed.replace(/\D/g, '').slice(0, 11);
-  if (!digits && !hasPlus) return '';
-  return hasPlus ? `+${digits}` : digits;
+  const cleaned = value.replace(/[^\d+\s-]/g, '');
+  const digits = cleaned.replace(/\D/g, '');
+  const maxDigits = digits.startsWith('56') ? 11 : 9;
+  const limitedDigits = digits.slice(0, maxDigits);
+  return `${cleaned.startsWith('+') ? '+' : ''}${limitedDigits}`;
 }
 
 export function isValidBirthDate(value: string): boolean {
@@ -57,7 +57,7 @@ export function isValidBirthDate(value: string): boolean {
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  if (year < 1940 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
   const parsed = new Date(Date.UTC(year, month - 1, day));
   if (
     parsed.getUTCFullYear() !== year ||
@@ -66,9 +66,13 @@ export function isValidBirthDate(value: string): boolean {
   ) {
     return false;
   }
-  const now = new Date();
-  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return parsed.getTime() <= todayUtc;
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Santiago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  return value.trim() <= today;
 }
 
 export interface LoginValues {
@@ -133,10 +137,10 @@ export function validateRegisterStep2(
     errors.rut = 'El RUT ingresado no es válido.';
   }
   if (!phonePattern.test(values.telefono.trim())) {
-    errors.telefono = 'Ingresa un teléfono válido (8 a 18 caracteres).';
+    errors.telefono = 'Ingresa un teléfono válido.';
   }
   if (!isValidBirthDate(values.fechaNacimiento)) {
-    errors.fechaNacimiento = 'Usa el formato AAAA-MM-DD (desde 1940 hasta hoy).';
+    errors.fechaNacimiento = 'Ingresa una fecha de nacimiento válida.';
   }
   return errors;
 }
@@ -148,8 +152,8 @@ export function validateRegisterStep3(
   if (!values.communeId || values.communeId <= 0) {
     errors.communeId = 'Selecciona una comuna de despacho.';
   }
-  if (values.street.trim().length < 3) {
-    errors.street = 'Ingresa la calle (mínimo 3 caracteres).';
+  if (values.street.trim().length < 5) {
+    errors.street = 'Ingresa una dirección más completa.';
   }
   const num = Number(values.streetNumber.trim());
   if (!Number.isInteger(num) || num <= 0 || num > 999999) {

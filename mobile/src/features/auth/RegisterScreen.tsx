@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { DatePickerField } from '@/components/shopping/DatePickerField';
 import { fetchGeography, type GeographyCollection } from '@/services/api';
 import { colors as c } from '@/theme/shopping';
 import { useAuth } from './AuthProvider';
@@ -64,8 +65,17 @@ export default function RegisterScreen() {
   const [picker, setPicker] = useState<PickerTarget>(null);
 
   const [submittedStep, setSubmittedStep] = useState<number>(0);
+  const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
   const [apiError, setApiError] = useState('');
+
+  function markTouched(field: string) {
+    setTouchedFields((current) => ({ ...current, [field]: true }));
+  }
+
+  function shouldShowError(field: string, fieldStep: number) {
+    return submittedStep >= fieldStep || touchedFields[field];
+  }
 
   async function loadGeography() {
     setGeoLoading(true);
@@ -235,7 +245,7 @@ export default function RegisterScreen() {
           <View style={styles.welcome}>
             <Text style={styles.title}>Crea tu cuenta</Text>
             <Text style={styles.subtitle}>
-              Más de lo que te gusta, más cerca de ti.
+              Completa tus datos para registrarte.
             </Text>
           </View>
 
@@ -260,14 +270,15 @@ export default function RegisterScreen() {
           {step === 1 && (
             <View style={styles.stepBody}>
               <View style={styles.roleBlock}>
-                <Text style={styles.sectionLabel}>
-                  ¿Qué quieres hacer en Shopping?
-                </Text>
+                <Text style={styles.sectionLabel}>Tipo de cuenta</Text>
                 <View style={styles.roleRow}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ selected: rol === 'cliente' }}
-                    onPress={() => setRol('cliente')}
+                    onPress={() => {
+                      setRol('cliente');
+                      markTouched('rol');
+                    }}
                     style={[
                       styles.roleCard,
                       rol === 'cliente' && styles.roleCardActive,
@@ -284,14 +295,17 @@ export default function RegisterScreen() {
                         rol === 'cliente' && styles.roleTextActive,
                       ]}
                     >
-                      Comprar
+                      Cliente
                     </Text>
                   </Pressable>
 
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ selected: rol === 'vendedor' }}
-                    onPress={() => setRol('vendedor')}
+                    onPress={() => {
+                      setRol('vendedor');
+                      markTouched('rol');
+                    }}
                     style={[
                       styles.roleCard,
                       rol === 'vendedor' && styles.roleCardActive,
@@ -308,7 +322,7 @@ export default function RegisterScreen() {
                         rol === 'vendedor' && styles.roleTextActive,
                       ]}
                     >
-                      Vender
+                      Vendedor
                     </Text>
                   </Pressable>
                 </View>
@@ -319,19 +333,20 @@ export default function RegisterScreen() {
                 <View
                   style={[
                     styles.inputBox,
-                    submittedStep >= 1 && step1Errors.nombre && styles.inputError,
+                    shouldShowError('nombre', 1) && step1Errors.nombre && styles.inputError,
                   ]}
                 >
                   <TextInput
                     accessibilityLabel="Nombre completo"
+                    onBlur={() => markTouched('nombre')}
                     onChangeText={setNombre}
-                    placeholder="Tu nombre y apellidos"
+                    placeholder="Ej. Juan Pérez"
                     placeholderTextColor={c.muted}
                     style={styles.input}
                     value={nombre}
                   />
                 </View>
-                {submittedStep >= 1 && step1Errors.nombre && (
+                {shouldShowError('nombre', 1) && step1Errors.nombre && (
                   <Text style={styles.errorText}>{step1Errors.nombre}</Text>
                 )}
               </View>
@@ -341,7 +356,7 @@ export default function RegisterScreen() {
                 <View
                   style={[
                     styles.inputBox,
-                    submittedStep >= 1 && step1Errors.email && styles.inputError,
+                    shouldShowError('email', 1) && step1Errors.email && styles.inputError,
                   ]}
                 >
                   <TextInput
@@ -349,6 +364,7 @@ export default function RegisterScreen() {
                     autoCapitalize="none"
                     autoCorrect={false}
                     keyboardType="email-address"
+                    onBlur={() => markTouched('email')}
                     onChangeText={setEmail}
                     placeholder="tu@correo.cl"
                     placeholderTextColor={c.muted}
@@ -356,7 +372,7 @@ export default function RegisterScreen() {
                     value={email}
                   />
                 </View>
-                {submittedStep >= 1 && step1Errors.email && (
+                {shouldShowError('email', 1) && step1Errors.email && (
                   <Text style={styles.errorText}>{step1Errors.email}</Text>
                 )}
               </View>
@@ -366,13 +382,14 @@ export default function RegisterScreen() {
                 <View
                   style={[
                     styles.inputBox,
-                    submittedStep >= 1 && step1Errors.password && styles.inputError,
+                    shouldShowError('password', 1) && step1Errors.password && styles.inputError,
                   ]}
                 >
                   <TextInput
                     accessibilityLabel="Contraseña"
                     autoCapitalize="none"
                     autoCorrect={false}
+                    onBlur={() => markTouched('password')}
                     onChangeText={setPassword}
                     placeholder="Mínimo 8 caracteres"
                     placeholderTextColor={c.muted}
@@ -392,7 +409,7 @@ export default function RegisterScreen() {
                     />
                   </Pressable>
                 </View>
-                {submittedStep >= 1 && step1Errors.password && (
+                {shouldShowError('password', 1) && step1Errors.password && (
                   <Text style={styles.errorText}>{step1Errors.password}</Text>
                 )}
               </View>
@@ -406,13 +423,14 @@ export default function RegisterScreen() {
                 <View
                   style={[
                     styles.inputBox,
-                    submittedStep >= 2 && step2Errors.rut && styles.inputError,
+                    shouldShowError('rut', 2) && step2Errors.rut && styles.inputError,
                   ]}
                 >
                   <TextInput
                     accessibilityLabel="RUT"
                     autoCapitalize="characters"
                     autoCorrect={false}
+                    onBlur={() => markTouched('rut')}
                     onChangeText={(value) => setRut(formatRut(value))}
                     placeholder="12.345.678-9"
                     placeholderTextColor={c.muted}
@@ -420,7 +438,7 @@ export default function RegisterScreen() {
                     value={rut}
                   />
                 </View>
-                {submittedStep >= 2 && step2Errors.rut && (
+                {shouldShowError('rut', 2) && step2Errors.rut && (
                   <Text style={styles.errorText}>{step2Errors.rut}</Text>
                 )}
               </View>
@@ -430,12 +448,13 @@ export default function RegisterScreen() {
                 <View
                   style={[
                     styles.inputBox,
-                    submittedStep >= 2 && step2Errors.telefono && styles.inputError,
+                    shouldShowError('telefono', 2) && step2Errors.telefono && styles.inputError,
                   ]}
                 >
                   <TextInput
                     accessibilityLabel="Teléfono"
                     keyboardType="phone-pad"
+                    onBlur={() => markTouched('telefono')}
                     onChangeText={(value) => setTelefono(limitChileanPhone(value))}
                     placeholder="+56 9 1234 5678"
                     placeholderTextColor={c.muted}
@@ -443,37 +462,24 @@ export default function RegisterScreen() {
                     value={telefono}
                   />
                 </View>
-                {submittedStep >= 2 && step2Errors.telefono && (
+                {shouldShowError('telefono', 2) && step2Errors.telefono && (
                   <Text style={styles.errorText}>{step2Errors.telefono}</Text>
                 )}
               </View>
 
-              <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>Fecha de nacimiento *</Text>
-                <View
-                  style={[
-                    styles.inputBox,
-                    submittedStep >= 2 &&
-                      step2Errors.fechaNacimiento &&
-                      styles.inputError,
-                  ]}
-                >
-                  <TextInput
-                    accessibilityLabel="Fecha de nacimiento"
-                    keyboardType="numbers-and-punctuation"
-                    onChangeText={setFechaNacimiento}
-                    placeholder="AAAA-MM-DD (ej: 1995-03-14)"
-                    placeholderTextColor={c.muted}
-                    style={styles.input}
-                    value={fechaNacimiento}
-                  />
-                </View>
-                {submittedStep >= 2 && step2Errors.fechaNacimiento && (
-                  <Text style={styles.errorText}>
-                    {step2Errors.fechaNacimiento}
-                  </Text>
-                )}
-              </View>
+              <DatePickerField
+                label="Fecha de nacimiento *"
+                accessibilityLabel="Fecha de nacimiento"
+                value={fechaNacimiento}
+                onChange={(value) => {
+                  setFechaNacimiento(value);
+                  markTouched('fechaNacimiento');
+                }}
+                maxDate={new Date()}
+                error={shouldShowError('fechaNacimiento', 2)
+                  ? step2Errors.fechaNacimiento
+                  : undefined}
+              />
             </View>
           )}
 
@@ -535,7 +541,7 @@ export default function RegisterScreen() {
                   onPress={() => setPicker('commune')}
                   style={[
                     styles.pickerBox,
-                    submittedStep >= 3 && step3Errors.communeId && styles.inputError,
+                    shouldShowError('communeId', 3) && step3Errors.communeId && styles.inputError,
                   ]}
                 >
                   <Text
@@ -549,21 +555,22 @@ export default function RegisterScreen() {
                   </Text>
                   <Ionicons name="chevron-down" size={18} color={c.muted} />
                 </Pressable>
-                {submittedStep >= 3 && step3Errors.communeId && (
+                {shouldShowError('communeId', 3) && step3Errors.communeId && (
                   <Text style={styles.errorText}>{step3Errors.communeId}</Text>
                 )}
               </View>
 
               <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>Calle *</Text>
+                <Text style={styles.fieldLabel}>Dirección (calle) *</Text>
                 <View
                   style={[
                     styles.inputBox,
-                    submittedStep >= 3 && step3Errors.street && styles.inputError,
+                    shouldShowError('street', 3) && step3Errors.street && styles.inputError,
                   ]}
                 >
                   <TextInput
-                    accessibilityLabel="Calle"
+                    accessibilityLabel="Dirección"
+                    onBlur={() => markTouched('street')}
                     onChangeText={setStreet}
                     placeholder="Ej. Av. Manuel Rodríguez"
                     placeholderTextColor={c.muted}
@@ -571,17 +578,17 @@ export default function RegisterScreen() {
                     value={street}
                   />
                 </View>
-                {submittedStep >= 3 && step3Errors.street && (
+                {shouldShowError('street', 3) && step3Errors.street && (
                   <Text style={styles.errorText}>{step3Errors.street}</Text>
                 )}
               </View>
 
               <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>Número *</Text>
+                <Text style={styles.fieldLabel}>Número de la dirección *</Text>
                 <View
                   style={[
                     styles.inputBox,
-                    submittedStep >= 3 &&
+                    shouldShowError('streetNumber', 3) &&
                       step3Errors.streetNumber &&
                       styles.inputError,
                   ]}
@@ -589,6 +596,7 @@ export default function RegisterScreen() {
                   <TextInput
                     accessibilityLabel="Número de dirección"
                     keyboardType="number-pad"
+                    onBlur={() => markTouched('streetNumber')}
                     onChangeText={(value) =>
                       setStreetNumber(value.replace(/\D/g, ''))
                     }
@@ -598,7 +606,7 @@ export default function RegisterScreen() {
                     value={streetNumber}
                   />
                 </View>
-                {submittedStep >= 3 && step3Errors.streetNumber && (
+                {shouldShowError('streetNumber', 3) && step3Errors.streetNumber && (
                   <Text style={styles.errorText}>
                     {step3Errors.streetNumber}
                   </Text>
@@ -636,13 +644,13 @@ export default function RegisterScreen() {
                 {submitting ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.primaryText}>Crear cuenta</Text>
+                  <Text style={styles.primaryText}>Registrarse</Text>
                 )}
               </Pressable>
             )}
 
             <View style={styles.loginRow}>
-              <Text style={styles.loginMuted}>Ya tengo cuenta</Text>
+              <Text style={styles.loginMuted}>¿Ya tienes una cuenta?</Text>
               <Pressable onPress={() => router.replace('/login')} hitSlop={8}>
                 <Text style={styles.linkBold}>Iniciar sesión</Text>
               </Pressable>
