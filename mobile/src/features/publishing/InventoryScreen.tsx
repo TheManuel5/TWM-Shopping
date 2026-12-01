@@ -1,7 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Image, Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Image, Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { confirmAction } from '@/components/shopping/confirm';
+import { useCatalog } from '@/features/catalog/CatalogProvider';
 import { resolveImageUri, saveCatalogItem } from './api';
 import type { CatalogItem } from './types';
 import {
@@ -43,6 +45,7 @@ function stockStatus(stock: number) {
 }
 
 export function InventoryScreen() {
+  const { refresh: refreshCatalog } = useCatalog();
   const { profile, collections, revision, loading, refreshing, error, reload, refresh } =
     useSellerState({ requireSeller: true });
 
@@ -130,7 +133,7 @@ export function InventoryScreen() {
         stock: updatedVariants.reduce((sum, variant) => sum + Number(variant.stock), 0),
       };
       await saveCatalogItem(revision, updatedProduct);
-      await reload();
+      await Promise.all([reload(), refreshCatalog()]);
     } catch (cause) {
       setActionError(
         cause instanceof Error ? cause.message : 'No se pudo actualizar el stock.',
@@ -140,35 +143,26 @@ export function InventoryScreen() {
     }
   };
 
-  const removeOffer = (row: VariantRow) => {
-    Alert.alert(
-      'Quitar oferta',
-      `¿Quitar la oferta temporal de "${row.product.nombre}"?`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Quitar oferta',
-          style: 'destructive',
-          onPress: async () => {
-            setSaving(true);
-            setActionError('');
-            try {
-              await saveCatalogItem(revision, { ...row.product, oferta: null });
-              setAdjustTarget(null);
-              await reload();
-            } catch (cause) {
-              setActionError(
-                cause instanceof Error ? cause.message : 'No se pudo quitar la oferta.',
-              );
-            } finally {
-              setSaving(false);
-            }
-          },
-        },
-      ],
-    );
+  const removeOffer = async (row: VariantRow) => {
+    if (saving) return;
+    setSaving(true);
+    setActionError('');
+    try {
+      const confirmed = await confirmAction(
+        'Quitar oferta',
+        `¿Quitar la oferta temporal de "${row.product.nombre}"?`,
+        'Quitar oferta',
+      );
+      if (!confirmed) return;
+      await saveCatalogItem(revision, { ...row.product, oferta: null });
+      setAdjustTarget(null);
+      await Promise.all([reload(), refreshCatalog()]);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'No se pudo quitar la oferta.');
+    } finally {
+      setSaving(false);
+    }
   };
-
   return (
     <ScreenShell
       title="Inventario y ofertas"

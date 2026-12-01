@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import PasswordChangeModal from '@/features/auth/PasswordChangeModal';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { adminLinks, salesLinks } from '@/features/administration/management-links';
 import { useCatalog } from '@/features/catalog/CatalogProvider';
 import type { Listing } from '@/features/catalog/types';
 import { ApiError } from '@/services/api';
@@ -101,6 +102,8 @@ export default function PurchasesScreen({
   const { user, refreshSession, signOut, accountMode, setAccountMode } = useAuth();
   const { refresh: refreshCatalog } = useCatalog();
   const userRut = user?.rut ?? '';
+  const sellerMode = (user?.canSell || user?.canAdmin) &&
+    (accountMode === 'Vendedor' || user?.canBuy === false);
 
   const [screen, setScreen] = useState<PurchasesSubScreen>(initialScreen);
   const [prevInitialScreen, setPrevInitialScreen] = useState<PurchasesSubScreen>(initialScreen);
@@ -744,7 +747,7 @@ export default function PurchasesScreen({
   const homeScreen = (
     <View style={styles.homeScreen}>
       <View style={styles.welcomeCard}>
-        {accountMode === 'Vendedor' ? (
+        {sellerMode && user?.canBuy ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Volver a modo comprador"
@@ -758,16 +761,16 @@ export default function PurchasesScreen({
           <View style={styles.accountIdentity}>
             <MaterialIcons name="shopping-bag" size={15} color="#E5DEFF" />
             <AppText style={styles.accountEyebrow}>
-              {accountMode === 'Vendedor' ? 'Panel de vendedor' : `Mi cuenta · ${userRut}`}
+              {sellerMode ? 'Panel de vendedor' : `Mi cuenta · ${userRut}`}
             </AppText>
           </View>
           <AppText style={styles.welcomeTitle} numberOfLines={1}>
-            {accountMode === 'Vendedor' ? 'Panel de control' : `Hola, ${displayName}`}
+            {sellerMode ? 'Panel de control' : `Hola, ${displayName}`}
           </AppText>
           <AppText style={styles.welcomeCopy}>
-            {accountMode === 'Vendedor'
+            {sellerMode
               ? 'Panel de ventas · Shopping'
-              : 'Tu espacio de compra · Shopping'}
+              : user?.canAdmin ? 'Administración de Shopping' : 'Tu cuenta de Shopping'}
           </AppText>
         </View>
       </View>
@@ -791,7 +794,18 @@ export default function PurchasesScreen({
             <AppText style={styles.linkText}>Editar ›</AppText>
           </Pressable>
         </View>
-        {accountMode === 'Vendedor' && (user?.canSell || user?.canAdmin) ? (
+        {(user?.canAdmin || user?.canSell) && (
+          <>
+            <SectionTitle title={user.canAdmin ? 'Gestión y administración' : 'Gestión de vendedor'} />
+            <View style={styles.menuCard}>
+              {(user.canAdmin ? [...adminLinks, ...salesLinks] : salesLinks).map((link, index, links) => (
+                <MenuRow key={link.label} icon={link.icon} label={link.label}
+                  onPress={() => router.push(link.href)} last={index === links.length - 1} />
+              ))}
+            </View>
+          </>
+        )}
+        {sellerMode ? (
           <SellerSalesScreen
             salesCount={sellerOrders.length}
             pendingOrdersCount={sellerPendingOrders}
@@ -869,14 +883,6 @@ export default function PurchasesScreen({
             detail="Cambia la contraseña de tu cuenta"
             onPress={() => setPasswordModalVisible(true)}
           />
-          {(user?.canSell || user?.canAdmin) && (
-            <MenuRow
-              icon="local-shipping"
-              label="Despachos y tarifas"
-              detail="Gestiona entregas y tarifas de envío"
-              onPress={() => router.push('/despachos')}
-            />
-          )}
           <MenuRow
             icon="logout"
             label="Cerrar sesión"
@@ -1141,7 +1147,7 @@ const styles = StyleSheet.create({
   accountEyebrow: { color: '#E5DEFF', fontSize: purchaseTextScale.caption, fontWeight: '600' },
   welcomeTitle: { color: '#FFFFFF', fontSize: purchaseTextScale.pageTitle, fontWeight: '800' },
   welcomeCopy: { color: '#E5DEFF', fontSize: purchaseTextScale.subtitle, marginTop: 2 },
-  homeContent: { padding: 17, gap: 12, paddingBottom: 28 },
+  homeContent: { width: '100%', maxWidth: 900, alignSelf: 'center', padding: 17, gap: 12, paddingBottom: 28 },
   profileCard: {
     minHeight: 67,
     flexDirection: 'row',

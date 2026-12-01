@@ -20,6 +20,12 @@ type ModuleRoute = {
 
 const SELLER_ROUTES: ModuleRoute[] = [
   {
+    title: 'Mi empresa',
+    description: 'Consulta y edita los datos de tu tienda.',
+    route: '/vendedor/empresa',
+    icon: 'business-outline',
+  },
+  {
     title: 'Panel de control',
     description: 'KPIs mensuales, gráfico de ventas diarias y alertas de tienda.',
     route: '/vendedor/panel',
@@ -70,6 +76,18 @@ const SELLER_ROUTES: ModuleRoute[] = [
 ];
 
 const ADMIN_ROUTES: ModuleRoute[] = [
+  {
+    title: 'Estadísticas generales',
+    description: 'Ventas, operaciones y calificaciones de Shopping.',
+    route: '/admin/dashboard',
+    icon: 'analytics-outline',
+  },
+  {
+    title: 'Consultas SQL',
+    description: 'Ejecuta las consultas analíticas disponibles.',
+    route: '/admin/consultas',
+    icon: 'server-outline',
+  },
   {
     title: 'Gestión de usuarios',
     description: 'Directorio de compradores, vendedores, edición y cambio de clave.',

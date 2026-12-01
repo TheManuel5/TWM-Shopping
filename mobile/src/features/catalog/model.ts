@@ -24,6 +24,7 @@ export type Filters = {
   min?: number;
   max?: number;
   sort?: string;
+  offersOnly?: boolean;
 };
 export function filterCatalog(items: Listing[], filters: Filters): Listing[] {
   const ids = filters.category ? descendants(filters.category) : null;
@@ -38,6 +39,7 @@ export function filterCatalog(items: Listing[], filters: Filters): Listing[] {
       (!ids || ids.has(String(item.categoryId))) &&
       (!filters.type || item.tipo === filters.type) &&
       (!filters.available || item.tipo === "Servicio" || item.stock > 0) &&
+      (!filters.offersOnly || discount(item) > 0) &&
       (filters.min === undefined || item.precio >= filters.min) &&
       (filters.max === undefined || item.precio <= filters.max),
   );
@@ -47,7 +49,9 @@ export function filterCatalog(items: Listing[], filters: Filters): Listing[] {
       : filters.sort === "price-down"
         ? b.precio - a.precio
         : filters.sort === "rating"
-          ? (b.rating || 0) - (a.rating || 0)
+          ? (b.rating || 0) - (a.rating || 0) ||
+            (b.reviews || 0) - (a.reviews || 0) ||
+            a.nombre.localeCompare(b.nombre, "es", { numeric: true })
           : a.nombre.localeCompare(b.nombre, "es", { numeric: true }),
   );
 }

@@ -31,13 +31,14 @@ export default function CatalogScreen() {
     category?: string;
     type?: string;
     group?: string;
+    offer?: string;
   }>();
   return <CatalogContent key={JSON.stringify(params)} params={params} />;
 }
 function CatalogContent({
   params,
 }: {
-  params: { q?: string; category?: string; type?: string; group?: string };
+  params: { q?: string; category?: string; type?: string; group?: string; offer?: string };
 }) {
   const { snapshot, loading, error, refresh } = useCatalog();
   const [query, setQuery] = useState(params.q || "");
@@ -65,16 +66,17 @@ function CatalogContent({
         type: type || groupType,
         sort,
         available,
+        offersOnly: params.offer === "1",
         min: min.trim() ? Number(min) : undefined,
         max: max.trim() ? Number(max) : undefined,
       }),
-    [snapshot, query, category, type, groupType, sort, available, min, max],
+    [snapshot, query, category, type, groupType, sort, available, min, max, params.offer],
   );
   const badRange = !!min && !!max && Number(min) > Number(max);
   return (
     <Page>
       <Header
-        title={category?.name || "Catálogo"}
+        title={category?.name || (params.offer === "1" ? "Ofertas" : "Catálogo")}
         back
         subtitle={groupType || "Productos y servicios"}
         search={
@@ -85,32 +87,30 @@ function CatalogContent({
           />
         }
       />
-      <View style={styles.tools}>
-        <Text style={styles.count}>
-          Mostrando {Math.min(visible, items.length)} de {items.length} resultados
-        </Text>
-        <Chip title="Filtros y orden" onPress={() => setFilters(true)} />
+      <View style={styles.controls}>
+        <View style={styles.tools}>
+          <Text style={styles.count}>
+            Mostrando {Math.min(visible, items.length)} de {items.length} resultados
+          </Text>
+          <Chip title="Filtros y orden" onPress={() => setFilters(true)} />
+        </View>
+        {!groupType && (
+          <View style={styles.types}>
+            {[
+              ["", "Todos"],
+              ["Producto", "Productos"],
+              ["Servicio", "Servicios"],
+            ].map(([value, label]) => (
+              <Chip
+                key={value}
+                title={label}
+                active={type === value}
+                onPress={() => setType(value)}
+              />
+            ))}
+          </View>
+        )}
       </View>
-      {!groupType && (
-        <ScrollView
-          horizontal
-          contentContainerStyle={styles.types}
-          showsHorizontalScrollIndicator={false}
-        >
-          {[
-            ["", "Todos"],
-            ["Producto", "Productos"],
-            ["Servicio", "Servicios"],
-          ].map(([value, label]) => (
-            <Chip
-              key={value}
-              title={label}
-              active={type === value}
-              onPress={() => setType(value)}
-            />
-          ))}
-        </ScrollView>
-      )}
       {loading && !snapshot ? (
         <Message busy title="Cargando publicaciones" />
       ) : error ? (
@@ -124,6 +124,7 @@ function CatalogContent({
         <Message title="La categoría no existe" />
       ) : (
         <FlatList
+          style={styles.results}
           data={items.slice(0, visible)}
           numColumns={2}
           keyExtractor={(item) => item.id}
@@ -242,15 +243,25 @@ function CatalogContent({
   );
 }
 const styles = StyleSheet.create({
+  controls: { flexShrink: 0 },
   tools: {
     paddingHorizontal: 18,
     paddingVertical: 12,
     flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
     alignItems: "center",
     justifyContent: "space-between",
   },
   count: { fontSize: 12, color: c.muted },
-  types: { paddingHorizontal: 18, paddingBottom: 14, gap: 8 },
+  types: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    paddingHorizontal: 18,
+    paddingBottom: 14,
+    gap: 8,
+  },
+  results: { flex: 1, minHeight: 0 },
   list: { paddingHorizontal: 18, paddingBottom: 20, gap: 12 },
   cell: { flex: 1, maxWidth: "49%" },
   end: {

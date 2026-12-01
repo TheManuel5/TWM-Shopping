@@ -1,7 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { confirmAction } from '@/components/shopping/confirm';
+import { useCatalog } from '@/features/catalog/CatalogProvider';
 import { deleteCatalogItem, resolveImageUri } from './api';
 import type { CatalogItem } from './types';
 import {
@@ -20,6 +22,7 @@ import { useSellerState } from './useSellerState';
 import { formatCLP } from './validation';
 
 export function MyProductsScreen() {
+  const { refresh: refreshCatalog } = useCatalog();
   const { profile, collections, revision, loading, refreshing, error, reload, refresh } =
     useSellerState({ requireSeller: true });
 
@@ -70,32 +73,20 @@ export function MyProductsScreen() {
     .filter((item) => item.tipo !== 'Servicio')
     .reduce((sum, item) => sum + Number(item.stock ?? 0), 0);
 
-  const confirmDelete = (item: CatalogItem) => {
-    Alert.alert(
-      'Eliminar publicación',
-      `¿Seguro que deseas eliminar "${item.nombre}"? Esta acción se aplicará en la base de datos.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Eliminar',
-          style: 'destructive',
-          onPress: async () => {
-            setBusyId(item.id);
-            setActionError('');
-            try {
-              await deleteCatalogItem(revision, item.id);
-              await reload();
-            } catch (cause) {
-              setActionError(
-                cause instanceof Error ? cause.message : 'No se pudo eliminar la publicación.',
-              );
-            } finally {
-              setBusyId('');
-            }
-          },
-        },
-      ],
-    );
+  const confirmDelete = async (item: CatalogItem) => {
+    if (busyId) return;
+    setBusyId(item.id);
+    setActionError('');
+    try {
+      const confirmed = await confirmAction('Eliminar publicación', `¿Eliminar "${item.nombre}" del catálogo?`, 'Eliminar');
+      if (!confirmed) return;
+      await deleteCatalogItem(revision, item.id);
+      await Promise.all([reload(), refreshCatalog()]);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'No se pudo eliminar la publicación.');
+    } finally {
+      setBusyId('');
+    }
   };
 
   const openEdit = (item: CatalogItem) => {
@@ -106,7 +97,7 @@ export function MyProductsScreen() {
 
   return (
     <ScreenShell
-      title="Mis productos y servicios"
+      title={profile?.canAdmin ? 'Gestionar publicaciones' : 'Mis productos y servicios'}
       subtitle="Administra, edita o retira tus publicaciones"
       refreshing={refreshing}
       onRefresh={refresh}
@@ -286,7 +277,7 @@ export function MyProductsScreen() {
                     variant="dangerOutline"
                     loading={busyId === item.id}
                     disabled={Boolean(busyId)}
-                    onPress={() => confirmDelete(item)}
+                    onPress={() => void confirmDelete(item)}
                     style={{ flex: 1, paddingVertical: 8 }}
                   />
                 </View>

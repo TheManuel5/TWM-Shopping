@@ -1,5 +1,6 @@
 import { AuthGuard } from '@/features/auth/AuthGuard';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
 import { Text, TextInput, View } from 'react-native';
 import { list, request, save, type Order, type Profile } from '../features/sales/api';
 import { Action, clp, LoadStatus, Screen, styles, useData } from '../features/sales/ui';
@@ -9,19 +10,22 @@ const nextStatus: Record<string, string> = {
     Enviado: 'Entregado',
 };
 
-async function loadOrders() {
+async function loadOrders(global: boolean) {
     const profile = await request<Profile>('/auth/me');
-    if (!profile.canSell) throw new Error('Se requiere una cuenta de vendedor.');
+    if (!profile.canSell && !profile.canAdmin) throw new Error('Se requiere una cuenta de vendedor.');
     const result = await list<Order>('pedidos');
+    if (global && profile.canAdmin) return result.items;
     return result.items.filter((order) => order.sellerRut === profile.rut);
 }
 
 function SellerOrdersContent() {
-    const query = useData(loadOrders);
-    const [search, setSearch] = useState('');
+    const { scope, orderId } = useLocalSearchParams<{ scope?: string; orderId?: string }>();
+    const load = useCallback(() => loadOrders(scope === 'all'), [scope]);
+    const query = useData(load);
+    const [search, setSearch] = useState(orderId ?? '');
     const [status, setStatus] = useState('Todos');
     const [visibleCount, setVisibleCount] = useState(20);
-    const [selected, setSelected] = useState('');
+    const [selected, setSelected] = useState(orderId ?? '');
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
 

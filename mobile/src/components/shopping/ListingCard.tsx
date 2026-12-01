@@ -13,55 +13,74 @@ export function openListing(item: Listing) {
     params: { id: item.id },
   });
 }
-export function ListingCard({ item }: { item: Listing }) {
+export function ListingCard({ item, favorite, favoriteBusy, onFavorite }: {
+  item: Listing;
+  favorite?: boolean;
+  favoriteBusy?: boolean;
+  onFavorite?: () => void;
+}) {
   const photo = gallery(item);
   const offer = discount(item);
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Ver ${item.nombre}, ${money(item.precio)}`}
-      onPress={() => openListing(item)}
-      style={({ pressed }) => [styles.card, pressed && { opacity: 0.7 }]}
-    >
-      <View style={styles.photo}>
-        {photo.sources.length ? (
-          <Image
-            source={photo.sources[0]}
-            style={styles.image}
-            contentFit="cover"
-            accessibilityLabel={item.nombre}
-          />
-        ) : (
-          <Text style={styles.placeholder}>Sin fotografía</Text>
+    <View style={styles.card}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Ver ${item.nombre}, ${money(item.precio)}`}
+        onPress={() => openListing(item)}
+        style={({ pressed }) => [styles.link, pressed && { opacity: 0.7 }]}
+      >
+        <View style={styles.photo}>
+          {photo.sources.length ? (
+            <Image
+              source={photo.sources[0]}
+              style={styles.image}
+              contentFit="cover"
+              accessibilityLabel={item.nombre}
+            />
+          ) : (
+            <Text style={styles.placeholder}>Sin fotografía</Text>
+          )}
+          {offer > 0 && <Text style={styles.offer}>−{offer}%</Text>}
+        </View>
+        {photo.reference && (
+          <Text style={styles.reference}>Imagen referencial</Text>
         )}
-        {offer > 0 && <Text style={styles.offer}>−{offer}%</Text>}
-      </View>
-      {photo.reference && (
-        <Text style={styles.reference}>Imagen referencial</Text>
-      )}
-      <View style={styles.content}>
-        <Text style={styles.name} numberOfLines={2}>
-          {item.nombre}
-        </Text>
-        <Text style={styles.vendor} numberOfLines={1}>
-          por {item.vendedor}
-        </Text>
-        <Text style={styles.rating}>
-          {item.rating
-            ? `★ ${item.rating.toFixed(1)} · ${item.reviews || 0} opiniones`
-            : "Sin valoraciones"}
-        </Text>
-        <Text style={styles.location} numberOfLines={1}>
-          {item.comuna || item.categoria}
-        </Text>
-        <View style={styles.priceRow}>
-          <Text style={styles.price}>{money(item.precio)}</Text>
-          <View style={styles.arrow} accessible={false}>
-            <Ionicons name="arrow-forward" color={c.primary} size={15} />
+        <View style={styles.content}>
+          <Text style={styles.name} numberOfLines={2}>
+            {item.nombre}
+          </Text>
+          <Text style={styles.vendor} numberOfLines={1}>
+            por {item.vendedor}
+          </Text>
+          <Text style={styles.rating}>
+            {item.rating
+              ? `★ ${item.rating.toFixed(1)} · ${item.reviews || 0} opiniones`
+              : "Sin valoraciones"}
+          </Text>
+          <Text style={styles.location} numberOfLines={1}>
+            {item.comuna || item.categoria}
+          </Text>
+          <View style={styles.priceRow}>
+            <Text style={styles.price}>{money(item.precio)}</Text>
+            <View style={styles.arrow} accessible={false}>
+              <Ionicons name="arrow-forward" color={c.primary} size={15} />
+            </View>
           </View>
         </View>
-      </View>
-    </Pressable>
+      </Pressable>
+      {onFavorite && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={favorite ? `Quitar ${item.nombre} de favoritos` : `Guardar ${item.nombre} en favoritos`}
+          accessibilityState={{ selected: favorite, disabled: favoriteBusy }}
+          disabled={favoriteBusy}
+          onPress={onFavorite}
+          style={styles.favorite}
+        >
+          <Ionicons name={favorite ? "heart" : "heart-outline"} color={c.primary} size={20} />
+        </Pressable>
+      )}
+    </View>
   );
 }
 const styles = StyleSheet.create({
@@ -72,6 +91,11 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: "hidden",
     backgroundColor: "white",
+  },
+  link: { flex: 1 },
+  favorite: {
+    position: "absolute", top: 8, right: 8, width: 42, height: 42,
+    borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: c.surface,
   },
   photo: {
     height: 140,

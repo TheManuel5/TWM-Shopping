@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Stack } from "expo-router";
+import { Stack, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -20,12 +20,13 @@ function CatalogAuthBridge() {
 }
 
 export default function RootLayout() {
+  const path = usePathname();
   return (
     <SafeAreaProvider>
       <AuthProvider>
         <CatalogProvider>
           <CatalogAuthBridge />
-          <StatusBar style="dark" />
+          <StatusBar style={path === "/" ? "light" : "dark"} />
           <View style={{ flex: 1 }}>
             <Stack screenOptions={{ headerShown: false }} />
             <DetailTabBar />

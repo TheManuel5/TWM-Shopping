@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { useCatalog } from '@/features/catalog/CatalogProvider';
 import { saveCatalogItem } from './api';
 import type { CatalogItem, ProductVariant } from './types';
 import {
@@ -101,6 +102,7 @@ function ProductForm({
   categoryOptions: { label: string; value: string }[];
   relatedOptions: { label: string; value: string }[];
 }) {
+  const { refresh: refreshCatalog } = useCatalog();
   const [name, setName] = useState(editing?.nombre ?? '');
   const [category, setCategory] = useState(editing?.categoria ?? '');
   const [brand, setBrand] = useState(editing?.marca || 'URBAN');
@@ -264,13 +266,8 @@ function ProductForm({
     setSaving(true);
     try {
       await saveCatalogItem(revision, payload);
-      Alert.alert(
-        draft ? 'Borrador guardado' : 'Producto guardado',
-        draft
-          ? 'Tu producto quedó guardado como borrador.'
-          : 'La publicación fue guardada en Shopping.',
-        [{ text: 'OK', onPress: () => router.replace('/vendedor/mis-productos' as never) }],
-      );
+      router.replace('/vendedor/mis-productos');
+      void refreshCatalog();
     } catch (cause) {
       setFormError(
         cause instanceof Error ? cause.message : 'No se pudo guardar el producto.',

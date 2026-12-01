@@ -41,7 +41,7 @@ export function deleteRate(id: string | number, revision: number) {
     });
 }
 
-export type Profile = { rut: string; canSell: boolean };
+export type Profile = { rut: string; canSell: boolean; canAdmin?: boolean };
 
 export type Thread = {
     id: string;

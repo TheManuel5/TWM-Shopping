@@ -22,7 +22,7 @@ const shopIllustration = require('@/assets/auth/shop.png');
 
 export default function LoginScreen() {
   const { signIn, status, user } = useAuth();
-  const { contactProduct } = useLocalSearchParams<{ contactProduct?: string }>();
+  const { contactProduct, next } = useLocalSearchParams<{ contactProduct?: string; next?: string }>();
   const [rut, setRut] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
@@ -43,6 +43,8 @@ export default function LoginScreen() {
       await signIn({ rut, password, remember });
       if (contactProduct) {
         router.replace({ pathname: '/mensajes', params: { productId: contactProduct } });
+      } else if (next === 'favorites') {
+        router.replace({ pathname: '/purchases', params: { tab: 'favorites' } });
       } else {
         router.replace('/cuenta');
       }
