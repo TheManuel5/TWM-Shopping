@@ -18,6 +18,7 @@ function increment(map: Map<string, number>, label: string, amount = 1) {
   map.set(label, (map.get(label) ?? 0) + amount);
 }
 
+
 function rank(map: Map<string, number>, limit: number): BarRow[] {
   return [...map].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es-CL'))
     .slice(0, limit).map(([label, value]) => ({ label, value }));
