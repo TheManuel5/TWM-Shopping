@@ -144,6 +144,22 @@ export function Header({
         </View>
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel="Notificaciones"
+          onPress={() => router.push("/notificaciones")}
+          hitSlop={12}
+        >
+          <Ionicons name="notifications-outline" color="white" size={22} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Carrito"
+          onPress={() => router.push("/carrito")}
+          hitSlop={12}
+        >
+          <Ionicons name="cart-outline" color="white" size={24} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
           accessibilityLabel="Mi cuenta"
           onPress={() => router.push("/cuenta")}
           hitSlop={12}

@@ -20,6 +20,7 @@ function SellerOrdersContent() {
     const query = useData(loadOrders);
     const [search, setSearch] = useState('');
     const [status, setStatus] = useState('Todos');
+    const [visibleCount, setVisibleCount] = useState(20);
     const [selected, setSelected] = useState('');
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
@@ -56,17 +57,34 @@ function SellerOrdersContent() {
         <Screen title="Gestión de pedidos">
             <TextInput
                 placeholder="N.º de pedido o cliente" accessibilityLabel="Buscar pedidos"
-                value={search} onChangeText={setSearch} style={styles.input}
+                value={search}
+                onChangeText={(value) => {
+                    setSearch(value);
+                    setVisibleCount(20);
+                }}
+                style={styles.input}
             />
             <View style={[styles.row, { flexWrap: 'wrap' }]}>
                 {states.map((value) => (
-                    <Action key={value} label={value} active={value === status} onPress={() => setStatus(value)} />
+                    <Action
+                        key={value}
+                        label={value}
+                        active={value === status}
+                        onPress={() => {
+                            setStatus(value);
+                            setVisibleCount(20);
+                        }}
+                    />
                 ))}
             </View>
             <LoadStatus {...query} />
             {error ? <Text style={styles.error}>{error}</Text> : null}
-            {!query.loading && !query.error && <Text>{visible.length} pedidos</Text>}
-            {!query.loading && !query.error && visible.map((order) => (
+            {!query.loading && !query.error && (
+                <Text style={styles.secondary}>
+                    Mostrando {Math.min(visibleCount, visible.length)} de {visible.length} pedidos
+                </Text>
+            )}
+            {!query.loading && !query.error && visible.slice(0, visibleCount).map((order) => (
                 <View key={order.id} style={styles.card}>
                     <Text style={styles.strong}>#{order.id} · {order.status}</Text>
                     <Text>{order.customer} · {order.date}</Text>
@@ -86,6 +104,12 @@ function SellerOrdersContent() {
                     )}
                 </View>
             ))}
+            {!query.loading && !query.error && visibleCount < visible.length && (
+                <Action
+                    label={`Ver más (${Math.min(20, visible.length - visibleCount)} de ${visible.length - visibleCount} restantes)`}
+                    onPress={() => setVisibleCount((n) => n + 20)}
+                />
+            )}
         </Screen>
     );
 }

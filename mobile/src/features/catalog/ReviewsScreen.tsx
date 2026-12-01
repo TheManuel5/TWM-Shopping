@@ -25,6 +25,7 @@ export default function ReviewsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { snapshot, loading, error, refresh } = useCatalog();
   const [tab, setTab] = useState("reviews");
+  const [visibleCount, setVisibleCount] = useState(20);
   const [form, setForm] = useState(false);
   const [text, setText] = useState("");
   const [rating, setRating] = useState(5);
@@ -150,7 +151,7 @@ export default function ReviewsScreen() {
               </View>
             </View>
             <Text style={s.h2}>Opiniones de clientes</Text>
-            {reviews.map((row) => (
+            {reviews.slice(0, visibleCount).map((row) => (
               <View key={row.id} style={styles.card}>
                 <Text style={styles.author}>{row.author || "Cliente"}</Text>
                 <Text style={{ color: "#986000" }}>
@@ -163,6 +164,13 @@ export default function ReviewsScreen() {
                 <Text style={styles.meta}>{formatDate(row.date)}</Text>
               </View>
             ))}
+            {visibleCount < reviews.length && (
+              <Button
+                outline
+                title={`Ver más (${Math.min(20, reviews.length - visibleCount)} restantes)`}
+                onPress={() => setVisibleCount((n) => n + 20)}
+              />
+            )}
             {!reviews.length && (
               <Message
                 title="Todavía no hay reseñas"
@@ -172,7 +180,7 @@ export default function ReviewsScreen() {
           </>
         ) : (
           <>
-            {questions.map((row) => (
+            {questions.slice(0, visibleCount).map((row) => (
               <View key={row.id} style={styles.card}>
                 <Text style={styles.author}>{row.user || "Cliente"}</Text>
                 <Text style={s.body}>{row.question}</Text>
@@ -187,6 +195,13 @@ export default function ReviewsScreen() {
                 </View>
               </View>
             ))}
+            {visibleCount < questions.length && (
+              <Button
+                outline
+                title={`Ver más (${Math.min(20, questions.length - visibleCount)} restantes)`}
+                onPress={() => setVisibleCount((n) => n + 20)}
+              />
+            )}
             {!questions.length && (
               <Message
                 title="Aún no hay preguntas"

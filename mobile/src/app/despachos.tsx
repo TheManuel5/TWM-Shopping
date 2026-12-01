@@ -82,6 +82,8 @@ async function loadShipping() {
 function ShippingContent() {
     const query = useData(loadShipping);
     const [tab, setTab] = useState<'Seguimiento' | 'Tarifas'>('Tarifas');
+    const [visibleOrders, setVisibleOrders] = useState(20);
+    const [visibleZones, setVisibleZones] = useState(20);
     const [editor, setEditor] = useState<Zone | 'new' | null>(null);
     const [form, setForm] = useState<ZoneForm>(emptyForm);
     const [zoneToDelete, setZoneToDelete] = useState<Zone | null>(null);
@@ -233,7 +235,12 @@ function ShippingContent() {
                     {!query.data?.orders.length && (
                         <Text style={styles.secondary}>No hay pedidos con despacho.</Text>
                     )}
-                    {query.data?.orders.map((order) => (
+                    {!!query.data?.orders.length && (
+                        <Text style={styles.secondary}>
+                            Mostrando {Math.min(visibleOrders, query.data.orders.length)} de {query.data.orders.length} despachos
+                        </Text>
+                    )}
+                    {query.data?.orders.slice(0, visibleOrders).map((order) => (
                         <View key={order.id} style={styles.card}>
                             <Text style={styles.strong}>Pedido #{order.id}</Text>
                             <Text>{order.customer}</Text>
@@ -241,6 +248,12 @@ function ShippingContent() {
                             <Text>{order.dispatch?.tracking || 'Sin código de seguimiento'}</Text>
                         </View>
                     ))}
+                    {query.data && visibleOrders < query.data.orders.length && (
+                        <Action
+                            label={`Ver más (${Math.min(20, query.data.orders.length - visibleOrders)} restantes)`}
+                            onPress={() => setVisibleOrders((n) => n + 20)}
+                        />
+                    )}
                 </>
             )}
 
@@ -257,7 +270,12 @@ function ShippingContent() {
                     {!query.data?.zones.length && (
                         <Text style={styles.secondary}>No hay zonas registradas para tu cuenta.</Text>
                     )}
-                    {query.data?.zones.map((zone) => (
+                    {!!query.data?.zones.length && (
+                        <Text style={styles.secondary}>
+                            Mostrando {Math.min(visibleZones, query.data.zones.length)} de {query.data.zones.length} zonas
+                        </Text>
+                    )}
+                    {query.data?.zones.slice(0, visibleZones).map((zone) => (
                         <View key={zone.id} style={styles.card}>
                             <Text style={styles.strong}>
                                 {zone.comuna} · {clp.format(zone.rate)}
@@ -280,6 +298,12 @@ function ShippingContent() {
                             </View>
                         </View>
                     ))}
+                    {query.data && visibleZones < query.data.zones.length && (
+                        <Action
+                            label={`Ver más (${Math.min(20, query.data.zones.length - visibleZones)} restantes)`}
+                            onPress={() => setVisibleZones((n) => n + 20)}
+                        />
+                    )}
 
                     {editor && (
                         <View style={styles.card}>

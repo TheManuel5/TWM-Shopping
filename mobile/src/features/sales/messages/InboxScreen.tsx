@@ -29,6 +29,7 @@ export default function InboxScreen() {
     const query = useData(loadInbox);
     const [search, setSearch] = useState('');
     const [filter, setFilter] = useState<(typeof filters)[number]>('Todos');
+    const [visibleCount, setVisibleCount] = useState(20);
 
     const visible = (query.data?.threads ?? []).flatMap((thread) => {
         const name = query.data?.profile.rut === thread.sellerRut
@@ -53,19 +54,35 @@ export default function InboxScreen() {
                 accessibilityLabel="Buscar conversaciones"
                 placeholder="Buscar conversaciones…"
                 value={search}
-                onChangeText={setSearch}
+                onChangeText={(value) => {
+                    setSearch(value);
+                    setVisibleCount(20);
+                }}
                 style={styles.input}
             />
             <View style={styles.row}>
                 {filters.map((label) => (
-                    <Action key={label} label={label} active={filter === label} onPress={() => setFilter(label)} />
+                    <Action
+                        key={label}
+                        label={label}
+                        active={filter === label}
+                        onPress={() => {
+                            setFilter(label);
+                            setVisibleCount(20);
+                        }}
+                    />
                 ))}
             </View>
             <LoadStatus {...query} />
             {!query.loading && !query.error && visible.length === 0 && (
                 <Text style={styles.secondary}>No hay conversaciones para mostrar.</Text>
             )}
-            {!query.loading && !query.error && visible.map((thread) => (
+            {!query.loading && !query.error && visible.length > 0 && (
+                <Text style={styles.secondary}>
+                    Mostrando {Math.min(visibleCount, visible.length)} de {visible.length} conversaciones
+                </Text>
+            )}
+            {!query.loading && !query.error && visible.slice(0, visibleCount).map((thread) => (
                 <Link key={thread.id} href={{ pathname: '/mensajes/[id]', params: { id: thread.id } }} asChild>
                     <Pressable style={[
                         styles.card, styles.row, thread.unread > 0 && { backgroundColor: '#EDE7FF' },
@@ -81,6 +98,12 @@ export default function InboxScreen() {
                     </Pressable>
                 </Link>
             ))}
+            {!query.loading && !query.error && visibleCount < visible.length && (
+                <Action
+                    label={`Ver más (${Math.min(20, visible.length - visibleCount)} de ${visible.length - visibleCount} restantes)`}
+                    onPress={() => setVisibleCount((n) => n + 20)}
+                />
+            )}
         </Screen>
     );
 }

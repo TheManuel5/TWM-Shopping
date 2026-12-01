@@ -27,6 +27,7 @@ export function MyProductsScreen() {
   const [typeFilter, setTypeFilter] = useState<'Todos' | 'Producto' | 'Servicio'>('Todos');
   const [statusFilter, setStatusFilter] = useState<'Todos' | 'Publicado' | 'Borrador'>('Todos');
   const [categoryFilter, setCategoryFilter] = useState('Todas');
+  const [visibleCount, setVisibleCount] = useState(20);
   const [busyId, setBusyId] = useState('');
   const [actionError, setActionError] = useState('');
 
@@ -149,34 +150,47 @@ export function MyProductsScreen() {
 
         <SearchBar
           value={query}
-          onChangeText={setQuery}
+          onChangeText={(value) => {
+            setQuery(value);
+            setVisibleCount(20);
+          }}
           placeholder="Buscar por nombre, categoría o descripción..."
         />
 
         <FilterChips
           options={['Todos', 'Producto', 'Servicio']}
           selected={typeFilter}
-          onSelect={(val) => setTypeFilter(val as 'Todos' | 'Producto' | 'Servicio')}
+          onSelect={(val) => {
+            setTypeFilter(val as 'Todos' | 'Producto' | 'Servicio');
+            setVisibleCount(20);
+          }}
         />
 
         <FilterChips
           options={['Todos', 'Publicado', 'Borrador']}
           selected={statusFilter}
-          onSelect={(val) => setStatusFilter(val as 'Todos' | 'Publicado' | 'Borrador')}
+          onSelect={(val) => {
+            setStatusFilter(val as 'Todos' | 'Publicado' | 'Borrador');
+            setVisibleCount(20);
+          }}
         />
 
         {categories.length > 2 && (
           <FilterChips
             options={categories}
             selected={categoryFilter}
-            onSelect={setCategoryFilter}
+            onSelect={(val) => {
+              setCategoryFilter(val);
+              setVisibleCount(20);
+            }}
           />
         )}
 
         {actionError ? <Text style={uiStyles.errorText}>{actionError}</Text> : null}
 
         <Text style={styles.countText}>
-          Mostrando {filtered.length} de {myCatalog.length} publicaciones
+          Mostrando {Math.min(visibleCount, filtered.length)} de {filtered.length} publicaciones
+          {filtered.length !== myCatalog.length ? ` (${myCatalog.length} en total)` : ''}
         </Text>
 
         {filtered.length === 0 ? (
@@ -188,7 +202,8 @@ export function MyProductsScreen() {
             </Text>
           </Card>
         ) : (
-          filtered.map((item) => {
+          <>
+            {filtered.slice(0, visibleCount).map((item) => {
             const thumb = resolveImageUri(item.imagen);
             const isService = item.tipo === 'Servicio';
             const stockVal = Number(item.stock ?? 0);
@@ -264,7 +279,15 @@ export function MyProductsScreen() {
                 </View>
               </Card>
             );
-          })
+          })}
+            {visibleCount < filtered.length ? (
+              <ActionButton
+                label={`Ver más (${Math.min(20, filtered.length - visibleCount)} de ${filtered.length - visibleCount} restantes)`}
+                variant="outline"
+                onPress={() => setVisibleCount((n) => n + 20)}
+              />
+            ) : null}
+          </>
         )}
       </StateGate>
     </ScreenShell>

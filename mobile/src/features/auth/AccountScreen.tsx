@@ -96,6 +96,42 @@ export default function AccountScreen() {
     visible: boolean;
   }[] = [
     {
+      label: 'Mi carrito',
+      href: '/carrito',
+      icon: 'cart-outline',
+      visible: Boolean(user?.canBuy),
+    },
+    {
+      label: 'Mis compras',
+      href: { pathname: '/purchases', params: { tab: 'orders' } },
+      icon: 'bag-check-outline',
+      visible: Boolean(user?.canBuy),
+    },
+    {
+      label: 'Cotizaciones',
+      href: { pathname: '/purchases', params: { tab: 'quotes' } },
+      icon: 'document-text-outline',
+      visible: Boolean(user?.canBuy),
+    },
+    {
+      label: 'Favoritos',
+      href: { pathname: '/purchases', params: { tab: 'favorites' } },
+      icon: 'heart-outline',
+      visible: Boolean(user?.canBuy),
+    },
+    {
+      label: 'Devoluciones',
+      href: { pathname: '/purchases', params: { tab: 'returns' } },
+      icon: 'return-down-back-outline',
+      visible: Boolean(user?.canBuy),
+    },
+    {
+      label: 'Perfil y direcciones',
+      href: { pathname: '/purchases', params: { tab: 'profile' } },
+      icon: 'location-outline',
+      visible: true,
+    },
+    {
       label: 'Mensajes',
       href: '/mensajes',
       icon: 'chatbubble-ellipses-outline',

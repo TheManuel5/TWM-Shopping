@@ -49,6 +49,7 @@ export function InventoryScreen() {
   const [tab, setTab] = useState<'Inventario' | 'Ofertas'>('Inventario');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
   const [search, setSearch] = useState('');
+  const [visibleCount, setVisibleCount] = useState(20);
   const [adjustTarget, setAdjustTarget] = useState<VariantRow | null>(null);
   const [delta, setDelta] = useState(5);
   const [reason, setReason] = useState('Reposición');
@@ -186,12 +187,18 @@ export function InventoryScreen() {
         <FilterChips
           options={['Inventario', 'Ofertas']}
           selected={tab}
-          onSelect={(val) => setTab(val as 'Inventario' | 'Ofertas')}
+          onSelect={(val) => {
+            setTab(val as 'Inventario' | 'Ofertas');
+            setVisibleCount(20);
+          }}
         />
 
         <SearchBar
           value={search}
-          onChangeText={setSearch}
+          onChangeText={(value) => {
+            setSearch(value);
+            setVisibleCount(20);
+          }}
           placeholder="Buscar producto o SKU..."
         />
 
@@ -199,7 +206,10 @@ export function InventoryScreen() {
           <Text style={uiStyles.fieldLabel}>Mostrar solo stock bajo (&lt; 10 unidades)</Text>
           <Switch
             value={onlyLowStock}
-            onValueChange={setOnlyLowStock}
+            onValueChange={(value) => {
+              setOnlyLowStock(value);
+              setVisibleCount(20);
+            }}
             trackColor={{ false: palette.border, true: palette.warningSoft }}
             thumbColor={onlyLowStock ? palette.warning : '#F4F4F6'}
           />
@@ -207,12 +217,17 @@ export function InventoryScreen() {
 
         {actionError ? <Text style={uiStyles.errorText}>{actionError}</Text> : null}
 
+        <Text style={uiStyles.hintText}>
+          Mostrando {Math.min(visibleCount, filtered.length)} de {filtered.length} variantes
+        </Text>
+
         {filtered.length === 0 ? (
           <Card style={{ alignItems: 'center', paddingVertical: 24 }}>
             <Text style={uiStyles.hintText}>No hay variantes que coincidan con el filtro.</Text>
           </Card>
         ) : (
-          filtered.map((row) => {
+          <>
+            {filtered.slice(0, visibleCount).map((row) => {
             const thumb = resolveImageUri(row.product.imagen);
             const status = stockStatus(row.stock);
 
@@ -278,7 +293,15 @@ export function InventoryScreen() {
                 </View>
               </Card>
             );
-          })
+          })}
+            {visibleCount < filtered.length ? (
+              <ActionButton
+                label={`Ver más (${Math.min(20, filtered.length - visibleCount)} de ${filtered.length - visibleCount} restantes)`}
+                variant="outline"
+                onPress={() => setVisibleCount((n) => n + 20)}
+              />
+            ) : null}
+          </>
         )}
 
         <Modal
