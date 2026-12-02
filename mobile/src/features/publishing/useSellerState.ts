@@ -77,6 +77,9 @@ export function useSellerState({
     [fetchAll],
   );
 
+  const reload = useCallback(() => load(false), [load]);
+  const refresh = useCallback(() => load(true), [load]);
+
   return {
     profile,
     snapshot,
@@ -86,7 +89,7 @@ export function useSellerState({
     loading,
     refreshing,
     error,
-    reload: () => load(false),
-    refresh: () => load(true),
+    reload,
+    refresh,
   };
 }

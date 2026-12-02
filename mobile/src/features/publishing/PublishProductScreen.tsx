@@ -266,8 +266,8 @@ function ProductForm({
     setSaving(true);
     try {
       await saveCatalogItem(revision, payload);
-      router.replace('/vendedor/mis-productos');
-      void refreshCatalog();
+      await refreshCatalog();
+      router.replace('/mis-productos');
     } catch (cause) {
       setFormError(
         cause instanceof Error ? cause.message : 'No se pudo guardar el producto.',
