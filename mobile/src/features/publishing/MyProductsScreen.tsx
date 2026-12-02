@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { confirmAction } from '@/components/shopping/confirm';
 import { useCatalog } from '@/features/catalog/CatalogProvider';
-import { deleteCatalogItem, resolveImageUri } from './api';
+import { deleteCatalogItem, resolveImageUri, saveCatalogItem } from './api';
 import type { CatalogItem } from './types';
 import {
   ActionButton,
@@ -33,6 +33,18 @@ export function MyProductsScreen() {
   const [visibleCount, setVisibleCount] = useState(20);
   const [busyId, setBusyId] = useState('');
   const [actionError, setActionError] = useState('');
+  const [actionMessage, setActionMessage] = useState('');
+  const hasFocusedOnce = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnce.current) {
+        hasFocusedOnce.current = true;
+        return;
+      }
+      void refresh();
+    }, [refresh]),
+  );
 
   const myCatalog = useMemo(() => {
     const all = collections.catalog ?? [];
@@ -73,17 +85,36 @@ export function MyProductsScreen() {
     .filter((item) => item.tipo !== 'Servicio')
     .reduce((sum, item) => sum + Number(item.stock ?? 0), 0);
 
-  const confirmDelete = async (item: CatalogItem) => {
+  const toggleListingState = async (item: CatalogItem) => {
     if (busyId) return;
+    const isDraft = item.estado === 'Borrador';
     setBusyId(item.id);
     setActionError('');
+    setActionMessage('');
     try {
-      const confirmed = await confirmAction('Eliminar publicación', `¿Eliminar "${item.nombre}" del catálogo?`, 'Eliminar');
+      const confirmed = await confirmAction(
+        isDraft ? 'Reactivar publicación' : 'Desactivar publicación',
+        isDraft
+          ? `¿Volver a publicar "${item.nombre}" en el catálogo público?`
+          : `¿Desactivar "${item.nombre}"? Dejará de mostrarse en el catálogo público y pasará a Borrador (conservando su historial).`,
+        isDraft ? 'Publicar' : 'Desactivar',
+      );
       if (!confirmed) return;
-      await deleteCatalogItem(revision, item.id);
+      if (isDraft) {
+        await saveCatalogItem(revision, { ...item, estado: 'Publicado' });
+      } else {
+        await deleteCatalogItem(revision, item.id);
+      }
       await Promise.all([reload(), refreshCatalog()]);
+      setActionMessage(
+        isDraft
+          ? `"${item.nombre}" volvió a estar Publicado.`
+          : `"${item.nombre}" fue desactivado (pasó a Borrador).`,
+      );
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'No se pudo eliminar la publicación.');
+      setActionError(
+        cause instanceof Error ? cause.message : 'No se pudo actualizar la publicación.',
+      );
     } finally {
       setBusyId('');
     }
@@ -191,6 +222,13 @@ export function MyProductsScreen() {
         </Card>
 
         {actionError ? <Text style={uiStyles.errorText}>{actionError}</Text> : null}
+        {actionMessage ? (
+          <Card style={{ backgroundColor: palette.successSoft, borderColor: palette.success }}>
+            <Text style={{ color: palette.success, fontSize: 13, fontWeight: '700' }}>
+              {actionMessage}
+            </Text>
+          </Card>
+        ) : null}
 
         <Text style={styles.countText}>
           Mostrando {Math.min(visibleCount, filtered.length)} de {filtered.length} publicaciones
@@ -272,12 +310,12 @@ export function MyProductsScreen() {
                     style={{ flex: 1, paddingVertical: 8 }}
                   />
                   <ActionButton
-                    label="Eliminar"
-                    icon="trash-outline"
-                    variant="dangerOutline"
+                    label={item.estado === 'Borrador' ? 'Publicar' : 'Desactivar'}
+                    icon={item.estado === 'Borrador' ? 'checkmark-circle-outline' : 'eye-off-outline'}
+                    variant={item.estado === 'Borrador' ? 'outline' : 'dangerOutline'}
                     loading={busyId === item.id}
                     disabled={Boolean(busyId)}
-                    onPress={() => void confirmDelete(item)}
+                    onPress={() => void toggleListingState(item)}
                     style={{ flex: 1, paddingVertical: 8 }}
                   />
                 </View>

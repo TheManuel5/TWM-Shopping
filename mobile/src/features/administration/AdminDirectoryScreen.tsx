@@ -283,21 +283,40 @@ export function AdminDirectoryScreen({
     setActionError('');
     setNotice('');
     try {
+      const isInactiveUser = !isCompany && row.status === 'Inactivo';
       const confirmed = await confirmAction(
-        isCompany ? 'Eliminar empresa' : 'Desactivar usuario',
+        isCompany
+          ? 'Eliminar empresa'
+          : isInactiveUser
+            ? 'Reactivar usuario'
+            : 'Desactivar usuario',
         isCompany
           ? `¿Eliminar "${row.name}" del directorio de empresas?`
-          : `¿Desactivar a "${row.name}"? Su historial se conservará y no podrá iniciar sesión.`,
-        isCompany ? 'Eliminar' : 'Desactivar',
+          : isInactiveUser
+            ? `¿Reactivar la cuenta de "${row.name}" para que pueda volver a iniciar sesión?`
+            : `¿Desactivar a "${row.name}"? Su historial se conservará y no podrá iniciar sesión.`,
+        isCompany ? 'Eliminar' : isInactiveUser ? 'Reactivar' : 'Desactivar',
       );
       if (!confirmed) return;
       if (isCompany) await deleteCompanyRecord(revision, row.id);
+      else if (isInactiveUser) await saveUserRecord(revision, { ...(row as ManagedUser), status: 'Activo' });
       else await deleteUserRecord(revision, row.id);
       setSelectedId('');
       await reload();
-      setNotice(isCompany ? 'Empresa eliminada.' : 'Usuario desactivado.');
+      setNotice(
+        isCompany
+          ? 'Empresa eliminada.'
+          : isInactiveUser
+            ? 'Usuario reactivado.'
+            : 'Usuario desactivado.',
+      );
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'No se pudo completar la acción.');
+      const msg = cause instanceof Error ? cause.message : 'No se pudo completar la acción.';
+      setActionError(
+        isCompany && /500|referenc|foreign|constraint|viola/i.test(msg)
+          ? 'No se puede eliminar esta empresa porque tiene emprendedores o historial asociado.'
+          : msg,
+      );
     } finally {
       setSaving(false);
     }
@@ -501,9 +520,23 @@ export function AdminDirectoryScreen({
                       )}
                       {isAdmin && (
                         <ActionButton
-                          label={isCompany ? 'Eliminar' : 'Desactivar'}
-                          icon="trash-outline"
-                          variant="danger"
+                          label={
+                            isCompany
+                              ? 'Eliminar'
+                              : row.status === 'Inactivo'
+                                ? 'Reactivar'
+                                : 'Desactivar'
+                          }
+                          icon={
+                            isCompany
+                              ? 'trash-outline'
+                              : row.status === 'Inactivo'
+                                ? 'checkmark-circle-outline'
+                                : 'ban-outline'
+                          }
+                          variant={
+                            !isCompany && row.status === 'Inactivo' ? 'outline' : 'danger'
+                          }
                           disabled={saving}
                           onPress={() => void handleDelete(row)}
                           style={{ flex: 1, paddingVertical: 8 }}
