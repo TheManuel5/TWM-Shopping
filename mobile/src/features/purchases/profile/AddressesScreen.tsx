@@ -10,8 +10,8 @@ import {
   View,
 } from 'react-native';
 import type { GeographyCollection } from '@/services/api';
+import { buildGeographyTree, normalizeGeography, sameGeographyId } from '@/services/api/geography';
 import OrdersReturnsHeader from '../OrdersReturnsHeader';
-import { CHILE_GEOGRAPHY } from './chileGeography';
 import type { PurchaseAddress } from '../purchaseTypes';
 import { saveAddress } from '../services/profileApi';
 import {
@@ -66,33 +66,8 @@ export default function AddressesScreen({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const geoTree = useMemo(() => {
-    if (!geography?.regions?.length) return CHILE_GEOGRAPHY;
-    const regionById = new Map(geography.regions.map((r) => [r.id, r.nombre]));
-    const provinceById = new Map(
-      geography.provinces.map((p) => [p.id, { name: p.nombre, regionId: p.id_region }]),
-    );
-    const tree: Record<string, Record<string, string[]>> = {};
-    for (const region of geography.regions) {
-      tree[region.nombre] = {};
-    }
-    for (const province of geography.provinces) {
-      const regionName = regionById.get(province.id_region);
-      if (regionName) {
-        tree[regionName] = tree[regionName] || {};
-        tree[regionName][province.nombre] = [];
-      }
-    }
-    for (const commune of geography.communes) {
-      const prov = provinceById.get(commune.id_provincia);
-      const regionName = prov ? regionById.get(prov.regionId) : undefined;
-      if (regionName && prov) {
-        tree[regionName][prov.name] = tree[regionName][prov.name] || [];
-        tree[regionName][prov.name].push(commune.nombre);
-      }
-    }
-    return tree;
-  }, [geography]);
+  const normalizedGeography = useMemo(() => normalizeGeography(geography), [geography]);
+  const geoTree = useMemo(() => buildGeographyTree(normalizedGeography), [normalizedGeography]);
 
   const selectedAddress = addresses.find((address) => address.id === selectedAddressId);
   const geographyOptions = geoPicker === 'region'
@@ -154,7 +129,13 @@ export default function AddressesScreen({
     ];
     if (requiredFields.some((value) => !value.trim()) || !addressGeographyIsValid) return;
 
-    const matchedCommune = geography?.communes.find((c) => c.nombre === communeInput.trim());
+    const selectedRegion = normalizedGeography.regions.find((region) => region.nombre === regionInput.trim());
+    const selectedProvince = normalizedGeography.provinces.find((province) =>
+      province.nombre === provinceInput.trim()
+      && sameGeographyId(province.id_region, selectedRegion?.id));
+    const matchedCommune = normalizedGeography.communes.find((commune) =>
+      commune.nombre === communeInput.trim()
+      && sameGeographyId(commune.id_provincia, selectedProvince?.id));
     const updatedAddress: PurchaseAddress = {
       id: editingAddressId ?? `new-${Date.now()}`,
       label: addressLabel.trim(),

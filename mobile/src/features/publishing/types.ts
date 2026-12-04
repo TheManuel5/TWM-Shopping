@@ -80,13 +80,28 @@ export type CategoryNode = {
 
 export type CategoryTree = Record<string, CategoryNode[]> | CategoryNode[];
 
+export type GeographyRegion = {
+  id: number;
+  nombre: string;
+};
+
+export type GeographyProvince = {
+  id: number;
+  nombre: string;
+  id_region?: number;
+  region_id?: number;
+};
+
 export type Commune = {
   id: number;
   nombre: string;
-  region?: string;
+  id_provincia?: number;
+  provincia_id?: number;
 };
 
 export type GeographyState = {
+  regions: GeographyRegion[];
+  provinces: GeographyProvince[];
   communes: Commune[];
 };
 
@@ -155,6 +170,7 @@ export type ManagedCompany = {
   website: string;
   category: string;
   comuna: string;
+  communeId?: number | string;
   status: 'Activa' | 'En revisión' | 'Suspendida';
   hasPhysicalStore: boolean;
   ownerRut?: string;

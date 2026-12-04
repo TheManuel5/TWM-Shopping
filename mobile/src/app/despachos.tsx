@@ -1,5 +1,7 @@
 import { AuthGuard } from '@/features/auth/AuthGuard';
 import { commitStateTransaction, fetchPurchasesState } from '@/features/purchases/services/purchasesApi';
+import { normalizeGeography, sameGeographyId } from '@/services/api/geography';
+import { OptionPickerModal } from '@/features/publishing/ui';
 import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import {
@@ -25,29 +27,30 @@ type Zone = {
     region: string;
     provincia: string;
     comuna: string;
+    communeId?: number | string;
     rate: number;
 };
 type ShippingMethod = 'zona' | 'volumen';
 
 type ZoneForm = {
+    regionId: string;
     region: string;
+    provinceId: string;
     provincia: string;
+    communeId: string;
     comuna: string;
     rate: string;
 };
 
 const emptyForm: ZoneForm = {
+    regionId: '',
     region: '',
+    provinceId: '',
     provincia: '',
+    communeId: '',
     comuna: '',
     rate: '',
 };
-
-const locationFields = [
-    { key: 'region', label: 'Región' },
-    { key: 'provincia', label: 'Provincia' },
-    { key: 'comuna', label: 'Comuna' },
-] as const;
 
 const packageFields = [
     { key: 'weight', label: 'Peso real (g)' },
@@ -55,11 +58,6 @@ const packageFields = [
     { key: 'height', label: 'Alto (cm)' },
     { key: 'depth', label: 'Fondo (cm)' },
 ] as const;
-
-function normalize(value: string) {
-    return value.trim().toLocaleLowerCase('es-CL')
-        .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-}
 
 async function loadShipping() {
     const profile = await request<Profile>('/auth/me');
@@ -69,6 +67,7 @@ async function loadShipping() {
 
     const snapshot = await fetchPurchasesState();
     const { zones, orders, shippingMethod } = snapshot.collections;
+    const geography = normalizeGeography(snapshot.collections.geography);
 
     return {
         rut: profile.rut,
@@ -76,6 +75,7 @@ async function loadShipping() {
         shippingMethod: shippingMethod === 'zona' || shippingMethod === 'volumen'
             ? shippingMethod : null,
         zones: (Array.isArray(zones) ? zones as Zone[] : []).filter((zone) => zone.ownerRut === profile.rut),
+        geography,
         orders: (Array.isArray(orders) ? orders as Order[] : []).filter(
             (order) => order.sellerRut === profile.rut && order.dispatch !== null,
         ),
@@ -100,9 +100,18 @@ function ShippingContent() {
         weight: '', width: '', height: '', depth: '',
     });
 
-    const zoneEstimate = query.data?.zones.find(
-        (zone) => normalize(zone.comuna) === normalize(destination),
-    );
+    const geography = query.data?.geography ?? normalizeGeography(null);
+    const regionOptions = geography.regions.map((region) => ({ label: region.nombre, value: String(region.id) }));
+    const selectedRegion = geography.regions.find((region) => String(region.id) === form.regionId);
+    const provincesForRegion = geography.provinces.filter((province) =>
+        sameGeographyId(province.id_region, selectedRegion?.id));
+    const provinceOptions = provincesForRegion.map((province) => ({ label: province.nombre, value: String(province.id) }));
+    const selectedProvince = provincesForRegion.find((province) => String(province.id) === form.provinceId);
+    const communesForProvince = geography.communes.filter((commune) =>
+        sameGeographyId(commune.id_provincia, selectedProvince?.id));
+    const communeOptions = communesForProvince.map((commune) => ({ label: commune.nombre, value: String(commune.id) }));
+    const selectedCommune = communesForProvince.find((commune) => String(commune.id) === form.communeId);
+    const zoneEstimate = query.data?.zones.find((zone) => String(zone.id) === destination);
 
     const [weight, width, height, depth] = packageFields.map(({ key }) =>
         Number(parcel[key].trim().replace(',', '.')),
@@ -119,23 +128,36 @@ function ShippingContent() {
     function openEditor(zone?: Zone) {
         setError('');
         setEditor(zone ?? 'new');
-        setForm(zone ? {
-            region: zone.region,
-            provincia: zone.provincia,
-            comuna: zone.comuna,
+        if (!zone) {
+            setForm(emptyForm);
+            return;
+        }
+        const region = geography.regions.find((item) => item.nombre === zone.region);
+        const province = geography.provinces.find((item) => item.nombre === zone.provincia
+            && sameGeographyId(item.id_region, region?.id));
+        const commune = geography.communes.find((item) => sameGeographyId(item.id, zone.communeId))
+            ?? geography.communes.find((item) => item.nombre === zone.comuna
+                && sameGeographyId(item.id_provincia, province?.id));
+        setForm({
+            regionId: region ? String(region.id) : '',
+            region: region?.nombre ?? zone.region,
+            provinceId: province ? String(province.id) : '',
+            provincia: province?.nombre ?? zone.provincia,
+            communeId: commune ? String(commune.id) : '',
+            comuna: commune?.nombre ?? zone.comuna,
             rate: String(zone.rate),
-        } : emptyForm);
+        });
     }
 
     async function saveZone() {
         if (!editor || saving || !query.data) return;
 
-        const region = form.region.trim();
-        const provincia = form.provincia.trim();
-        const comuna = form.comuna.trim();
+        const region = selectedRegion?.nombre ?? '';
+        const provincia = selectedProvince?.nombre ?? '';
+        const comuna = selectedCommune?.nombre ?? '';
         const rate = Number(form.rate);
 
-        if (!region || !provincia || !comuna) {
+        if (!region || !provincia || !comuna || !selectedCommune) {
             setError('Completa la región, la provincia y la comuna.');
             return;
         }
@@ -153,11 +175,11 @@ function ShippingContent() {
                 (zone) => zone.ownerRut === query.data?.rut,
             );
             const id = editor === 'new' ? undefined : String(editor.id);
-            const fields = { region, provincia, comuna, rate };
+            const fields = { region, provincia, comuna, communeId: selectedCommune.id, rate };
 
-            if (ownZones.some((zone) =>
-                String(zone.id) !== id && normalize(zone.comuna) === normalize(comuna)
-            )) {
+            if (ownZones.some((zone) => String(zone.id) !== id && (zone.communeId
+                ? sameGeographyId(zone.communeId, selectedCommune.id)
+                : zone.comuna === comuna && zone.provincia === provincia && zone.region === region))) {
                 throw new Error('Ya hay una tarifa para esa comuna. Puedes editarla.');
             }
 
@@ -168,7 +190,8 @@ function ShippingContent() {
 
                 if (!latest || latest.rate !== editor.rate ||
                     latest.comuna !== editor.comuna || latest.region !== editor.region ||
-                    latest.provincia !== editor.provincia) {
+                    latest.provincia !== editor.provincia ||
+                    String(latest.communeId ?? '') !== String(editor.communeId ?? '')) {
                     throw new Error('La zona cambió. Recarga la pantalla y selecciónala otra vez.');
                 }
 
@@ -199,7 +222,8 @@ function ShippingContent() {
 
             if (!latest || latest.rate !== zoneToDelete.rate ||
                 latest.comuna !== zoneToDelete.comuna || latest.region !== zoneToDelete.region ||
-                latest.provincia !== zoneToDelete.provincia) {
+                latest.provincia !== zoneToDelete.provincia ||
+                String(latest.communeId ?? '') !== String(zoneToDelete.communeId ?? '')) {
                 throw new Error('La zona cambió. Recarga la pantalla y selecciónala otra vez.');
             }
 
@@ -346,19 +370,57 @@ function ShippingContent() {
                             <Text style={styles.strong}>
                                 {editor === 'new' ? 'Nueva zona' : `Editar zona de ${editor.comuna}`}
                             </Text>
-                            {locationFields.map(({ key, label }) => (
-                                <TextInput
-                                    key={key}
-                                    accessibilityLabel={label}
-                                    placeholder={label}
-                                    value={form[key]}
-                                    editable={!saving}
-                                    onChangeText={(value) =>
-                                        setForm((previous) => ({ ...previous, [key]: value }))
-                                    }
-                                    style={styles.input}
-                                />
-                            ))}
+                            <OptionPickerModal
+                                label="Región"
+                                value={form.regionId}
+                                options={regionOptions}
+                                disabled={saving}
+                                onSelect={(value) => {
+                                    const region = geography.regions.find((item) => String(item.id) === value);
+                                    const province = geography.provinces.find((item) => sameGeographyId(item.id_region, region?.id));
+                                    const commune = geography.communes.find((item) => sameGeographyId(item.id_provincia, province?.id));
+                                    setForm((previous) => ({
+                                        ...previous,
+                                        regionId: value,
+                                        region: region?.nombre ?? '',
+                                        provinceId: province ? String(province.id) : '',
+                                        provincia: province?.nombre ?? '',
+                                        communeId: commune ? String(commune.id) : '',
+                                        comuna: commune?.nombre ?? '',
+                                    }));
+                                }}
+                            />
+                            <OptionPickerModal
+                                label="Provincia"
+                                value={form.provinceId}
+                                options={provinceOptions}
+                                disabled={saving || !form.regionId}
+                                onSelect={(value) => {
+                                    const province = provincesForRegion.find((item) => String(item.id) === value);
+                                    const commune = geography.communes.find((item) => sameGeographyId(item.id_provincia, province?.id));
+                                    setForm((previous) => ({
+                                        ...previous,
+                                        provinceId: value,
+                                        provincia: province?.nombre ?? '',
+                                        communeId: commune ? String(commune.id) : '',
+                                        comuna: commune?.nombre ?? '',
+                                    }));
+                                }}
+                            />
+                            <OptionPickerModal
+                                label="Comuna"
+                                value={form.communeId}
+                                options={communeOptions}
+                                disabled={saving || !form.provinceId}
+                                onSelect={(value) => {
+                                    const commune = communesForProvince.find((item) => String(item.id) === value);
+                                    setForm((previous) => ({
+                                        ...previous,
+                                        communeId: value,
+                                        comuna: commune?.nombre ?? '',
+                                    }));
+                                }}
+                            />
                             <TextInput
                                 accessibilityLabel="Tarifa en pesos"
                                 placeholder="Tarifa en pesos"
@@ -404,12 +466,14 @@ function ShippingContent() {
 
                         {method === 'comuna' ? (
                             <>
-                                <TextInput
-                                    placeholder="Comuna de destino"
-                                    accessibilityLabel="Comuna de destino"
+                                <OptionPickerModal
+                                    label="Comuna de destino"
                                     value={destination}
-                                    onChangeText={setDestination}
-                                    style={styles.input}
+                                    options={(query.data?.zones ?? []).map((zone) => ({
+                                        label: [zone.comuna, zone.provincia, zone.region].filter(Boolean).join(' · '),
+                                        value: String(zone.id),
+                                    }))}
+                                    onSelect={setDestination}
                                 />
                                 {destination.trim() ? (
                                     <Text style={styles.strong}>

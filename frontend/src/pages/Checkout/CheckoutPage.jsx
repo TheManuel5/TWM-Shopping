@@ -68,7 +68,14 @@ export default function CheckoutPage() {
   const [savedMethod] = useCollection('shippingMethod', 'zona')
   const method = API_MODE ? items[0]?.shippingMethod || 'zona' : savedMethod
   const [catalog] = useCollection('catalog', catalogSeed)
-  const baseRate = zones.find(zone => zone.comuna === address?.commune && (!zone.ownerRut || zone.ownerRut === items[0]?.ownerRut))?.rate ?? 5950
+  const baseRate = zones.find(zone => {
+    const sameCommune = zone.communeId
+      ? String(zone.communeId) === String(address?.communeId)
+      : zone.comuna === address?.commune
+        && zone.provincia === address?.province
+        && zone.region === address?.region
+    return sameCommune && (!zone.ownerRut || zone.ownerRut === items[0]?.ownerRut)
+  })?.rate ?? 5950
   const billableKg = items.reduce((sum, item) => { const product = catalog.find(product => product.id === item.id); const dimensions = product?.dimensiones; return sum + Math.max((product?.peso || 0) / 1000, dimensions ? dimensions.ancho * dimensions.alto * dimensions.fondo / 5000 : 0) * item.qty }, 0)
   const localShippingCost = deliveryMode === 'Despacho' ? baseRate + (method === 'volumen' ? Math.round(billableKg * 850) : 0) : 0
   const subtotalProducts = items.reduce((sum, item) => sum + item.price * item.qty, 0)

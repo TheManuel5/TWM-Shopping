@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { confirmAction } from '@/components/shopping/confirm';
+import { normalizeGeography, sameGeographyId } from '@/services/api/geography';
 import {
   deleteCompanyRecord,
   deleteUserRecord,
@@ -70,6 +71,7 @@ function createBlankCompany(): ManagedCompany {
     website: '',
     category: '',
     comuna: '',
+    communeId: '',
     status: 'Activa',
     hasPhysicalStore: true,
     owner: {
@@ -109,13 +111,22 @@ export function AdminDirectoryScreen({
     [collections.companies, collections.users, isCompany, ownCompany, profile],
   );
 
+  const normalizedGeography = useMemo(
+    () => normalizeGeography(collections.geography),
+    [collections.geography],
+  );
   const communeOptions = useMemo(
-    () =>
-      (collections.geography?.communes ?? []).map((commune) => ({
-        label: commune.nombre,
-        value: isCompany ? commune.nombre : String(commune.id),
-      })),
-    [collections.geography?.communes, isCompany],
+    () => normalizedGeography.communes.map((commune) => {
+      const province = normalizedGeography.provinces.find((item) =>
+        sameGeographyId(item.id, commune.id_provincia));
+      const region = normalizedGeography.regions.find((item) =>
+        sameGeographyId(item.id, province?.id_region));
+      return {
+        label: [commune.nombre, province?.nombre, region?.nombre].filter(Boolean).join(' · '),
+        value: String(commune.id),
+      };
+    }),
+    [normalizedGeography],
   );
 
   const [query, setQuery] = useState('');
@@ -244,6 +255,7 @@ export function AdminDirectoryScreen({
       address: companyDraft.address.trim(),
       website: companyDraft.website.trim(),
       category: companyDraft.category.trim(),
+      communeId: companyDraft.hasPhysicalStore ? Number(companyDraft.communeId) : undefined,
       phones: companyDraft.phones.map((p) => p.trim()).filter(Boolean),
       ownerRut: normalizeRut(companyDraft.owner.run),
       owner: {
@@ -792,9 +804,17 @@ export function AdminDirectoryScreen({
                     <>
                       <OptionPickerModal
                         label="Comuna del local *"
-                        value={companyDraft.comuna}
+                        value={String(companyDraft.communeId ?? '')}
                         options={communeOptions}
-                        onSelect={(val) => setCompanyDraft({ ...companyDraft, comuna: val })}
+                        onSelect={(val) => {
+                          const commune = normalizedGeography.communes.find((item) =>
+                            sameGeographyId(item.id, val));
+                          setCompanyDraft({
+                            ...companyDraft,
+                            communeId: val,
+                            comuna: commune?.nombre ?? '',
+                          });
+                        }}
                         error={formErrors.comuna}
                       />
                       <Field

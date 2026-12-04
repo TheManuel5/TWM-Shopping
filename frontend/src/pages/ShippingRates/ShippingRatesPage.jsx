@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { confirmAction, notify } from '../../utils/feedback'
 import { logEvent } from '../../data/localStore'
 import useCollection from '../../hooks/useCollection'
+import { normalizeGeography, sameGeographyId } from '../../utils/geography'
 import {
   AddOutlined,
   CalculateOutlined,
@@ -50,6 +51,8 @@ const INITIAL_ZONES = [
 export default function ShippingRatesPage() {
   const navigate = useNavigate()
   const CHILE_DPA = useGeography()
+  const [rawGeography] = useCollection('geography', { regions: [], provinces: [], communes: [] })
+  const geography = normalizeGeography(rawGeography)
   const [tab, setTab] = useState('Tarifas')
   const [editingId, setEditingId] = useState(null)
   const [orders] = useCollection('orders', [])
@@ -69,7 +72,16 @@ export default function ShippingRatesPage() {
   const [dimD, setDimD] = useState(12)
   const [destComuna, setDestComuna] = useState('')
 
-  const baseZoneRate = zones.find((z) => z.comuna === destComuna)?.rate ?? 0
+  const selectedRegionRow = geography.regions.find(region => region.nombre === newRegion)
+  const provincesForRegion = geography.provinces.filter(province => sameGeographyId(province.id_region, selectedRegionRow?.id))
+  const selectedProvinceRow = provincesForRegion.find(province => province.nombre === newProvincia)
+  const selectedCommuneRow = geography.communes.find(commune => commune.nombre === newComuna
+    && sameGeographyId(commune.id_provincia, selectedProvinceRow?.id))
+  const zoneKey = zone => zone.communeId
+    ? `id:${zone.communeId}`
+    : `place:${zone.region || ''}:${zone.provincia || ''}:${zone.comuna || ''}`
+  const selectedDestination = zones.find(zone => zoneKey(zone) === destComuna)
+  const baseZoneRate = selectedDestination?.rate ?? 0
   const volumetricKg = (dimW * dimH * dimD) / 5000
   const simulatedCost =
     calcMethod === 'zona'
@@ -77,9 +89,11 @@ export default function ShippingRatesPage() {
       : Math.round(2000 + dimW * dimH * dimD * 0.25)
 
   const handleAddZone = () => {
-    if (!Number.isInteger(Number(newRate)) || Number(newRate) < 0 || !CHILE_DPA[newRegion]?.[newProvincia]?.includes(newComuna)) { notify('Selecciona una comuna válida y una tarifa entera de cero o más.', 'error'); return }
-    if (zones.some(zone => zone.comuna === newComuna && zone.id !== editingId)) { notify('Ya hay una tarifa para esta comuna. Usa Editar.', 'warning'); return }
-    const zone = { id: editingId || Date.now(), region: newRegion, provincia: newProvincia, comuna: newComuna, rate: Number(newRate) }
+    if (!Number.isInteger(Number(newRate)) || Number(newRate) < 0 || !selectedCommuneRow) { notify('Selecciona una comuna válida y una tarifa entera de cero o más.', 'error'); return }
+    if (zones.some(zone => String(zone.id) !== String(editingId) && (zone.communeId
+      ? sameGeographyId(zone.communeId, selectedCommuneRow.id)
+      : zone.comuna === newComuna && zone.provincia === newProvincia && zone.region === newRegion))) { notify('Ya hay una tarifa para esta comuna. Usa Editar.', 'warning'); return }
+    const zone = { id: editingId || Date.now(), region: newRegion, provincia: newProvincia, comuna: newComuna, communeId: selectedCommuneRow.id, rate: Number(newRate) }
     setZones(current => editingId ? current.map(row => row.id === editingId ? zone : row) : [...current, zone])
     logEvent(editingId ? 'Actualizar tarifa' : 'Crear tarifa', zone); setEditingId(null); notify('Tarifa guardada.')
   }
@@ -273,7 +287,7 @@ export default function ShippingRatesPage() {
             <Typography variant="caption" sx={{ fontWeight: 700 }}>Comuna de destino</Typography>
             <Select fullWidth size="small" value={destComuna} onChange={(e) => setDestComuna(e.target.value)} sx={{ mt: 0.5, mb: 2 }}>
               {zones.map((z) => (
-                <MenuItem key={z.id} value={z.comuna}>{z.comuna}</MenuItem>
+                <MenuItem key={z.id} value={zoneKey(z)}>{[z.comuna, z.provincia, z.region].filter(Boolean).join(' · ')}</MenuItem>
               ))}
             </Select>
 
@@ -289,7 +303,7 @@ export default function ShippingRatesPage() {
                 {formatCLP(simulatedCost)} CLP
               </Typography>
               <Typography variant="caption" color="text.secondary">
-                Destino: {destComuna} · Peso: {weightG} g · Dimensiones: {dimW}×{dimH}×{dimD} cm ({volumetricKg.toFixed(2)} kg vol.)
+                Destino: {selectedDestination ? [selectedDestination.comuna, selectedDestination.provincia, selectedDestination.region].filter(Boolean).join(' · ') : '—'} · Peso: {weightG} g · Dimensiones: {dimW}×{dimH}×{dimD} cm ({volumetricKg.toFixed(2)} kg vol.)
               </Typography>
             </Paper>
           </Card>

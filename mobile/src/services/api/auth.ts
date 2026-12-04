@@ -7,6 +7,7 @@ import type {
   RegisterPayload,
   UserProfile,
 } from './types';
+import { normalizeGeography } from './geography';
 
 export function login(payload: LoginPayload): Promise<UserProfile> {
   return apiPost<UserProfile>(
@@ -46,21 +47,7 @@ export async function fetchGeography(): Promise<GeographyCollection> {
   const geo = await apiGet<Partial<GeographyCollection>>('/state/geography', {
     skipUnauthorizedEvent: true,
   });
-  return {
-    regions: Array.isArray(geo?.regions) ? geo.regions : [],
-    provinces: Array.isArray(geo?.provinces)
-      ? geo.provinces.map((province) => ({
-          ...province,
-          id_region: province.id_region ?? province.region_id ?? 0,
-        }))
-      : [],
-    communes: Array.isArray(geo?.communes)
-      ? geo.communes.map((commune) => ({
-          ...commune,
-          id_provincia: commune.id_provincia ?? commune.provincia_id ?? 0,
-        }))
-      : [],
-  };
+  return normalizeGeography(geo);
 }
 
 export interface ConnectionCheckResult {

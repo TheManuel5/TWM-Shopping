@@ -24,6 +24,7 @@ export {
   normalizeApiBaseUrl,
   setApiBaseUrl,
 } from './config';
+export { buildGeographyTree, normalizeGeography, sameGeographyId } from './geography';
 export type {
   ChangePasswordPayload,
   CredentialProtection,

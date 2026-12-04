@@ -1455,20 +1455,31 @@ public sealed partial class RelationalStore
                 var companyRut = AccountService.Rut(Text(row, "rut"));
                 if (row?["hasPhysicalStore"]?.GetValue<bool>() == true)
                 {
+                    var companyCommuneId = int.TryParse(
+                        Text(row, "communeId"),
+                        System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var parsedCompanyCommuneId
+                    ) ? parsedCompanyCommuneId : 0;
                     var commune = await Query(
                         c,
                         tx,
-                        "SELECT to_jsonb(t)::text FROM public.comuna t WHERE nombre=@name LIMIT 1",
+                        "SELECT jsonb_build_object('id',t.id,'nombre',t.nombre)::text FROM public.comuna t WHERE (@id > 0 AND t.id=@id) OR (@id = 0 AND lower(trim(t.nombre))=lower(trim(@name))) ORDER BY t.id",
                         ct,
+                        ("id", companyCommuneId),
                         ("name", Text(row, "comuna"))
                     );
                     var parsed = System.Text.RegularExpressions.Regex.Match(
                         Text(row, "address").Trim(),
                         @"^(.*\S)\s+(\d+)(?:\s+.*)?$"
                     );
-                    if (commune.Count == 0 || !parsed.Success)
+                    if (
+                        commune.Count != 1
+                        || (Text(row, "comuna") != "" && !string.Equals(Text(row, "comuna").Trim(), Text(commune.FirstOrDefault(), "nombre").Trim(), StringComparison.OrdinalIgnoreCase))
+                        || !parsed.Success
+                    )
                         throw new ArgumentException(
-                            "Indica una comuna existente y la dirección del local terminada en su número."
+                            "Selecciona una comuna específica de la base de datos y completa la dirección del local con su número."
                         );
                     var linked = await Query(
                         c,
@@ -1540,19 +1551,31 @@ public sealed partial class RelationalStore
                         before == null
                             ? await Next(c, tx, "direccion", "id", ct)
                             : int.Parse(Id(before));
+                    var requestedCommuneId = int.TryParse(
+                        Text(row, "communeId"),
+                        System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var parsedCommuneId
+                    ) ? parsedCommuneId : 0;
                     var commune = await Query(
                         c,
                         tx,
-                        "SELECT to_jsonb(t)::text FROM public.comuna t WHERE nombre=@name ORDER BY id LIMIT 1",
+                        "SELECT jsonb_build_object('id',co.id,'nombre',co.nombre,'provincia',pr.nombre,'region',re.nombre)::text FROM public.comuna co JOIN public.provincia pr ON pr.id=co.provincia_id JOIN public.region re ON re.id=pr.region_id WHERE (@id > 0 AND co.id=@id) OR (@id = 0 AND lower(trim(co.nombre))=lower(trim(@name)) AND (@province='' OR lower(trim(pr.nombre))=lower(trim(@province))) AND (@region='' OR lower(trim(re.nombre))=lower(trim(@region)))) ORDER BY co.id",
                         ct,
-                        ("name", Text(row, "commune"))
+                        ("id", requestedCommuneId),
+                        ("name", Text(row, "commune")),
+                        ("province", Text(row, "province")),
+                        ("region", Text(row, "region"))
                     );
                     if (
-                        commune.Count == 0
+                        commune.Count != 1
+                        || (Text(row, "commune") != "" && !string.Equals(Text(row, "commune").Trim(), Text(commune.FirstOrDefault(), "nombre").Trim(), StringComparison.OrdinalIgnoreCase))
+                        || (Text(row, "province") != "" && !string.Equals(Text(row, "province").Trim(), Text(commune.FirstOrDefault(), "provincia").Trim(), StringComparison.OrdinalIgnoreCase))
+                        || (Text(row, "region") != "" && !string.Equals(Text(row, "region").Trim(), Text(commune.FirstOrDefault(), "region").Trim(), StringComparison.OrdinalIgnoreCase))
                         || !int.TryParse(Text(row, "number"), out var number)
                         || number <= 0
                     )
-                        throw new ArgumentException("Comuna o número de dirección inválidos.");
+                        throw new ArgumentException("La comuna debe corresponder a la región y provincia seleccionadas, y el número de dirección debe ser válido.");
                     await Crud(
                         c,
                         tx,

@@ -52,14 +52,18 @@ test('adapta los nombres de claves geográficas de PostgreSQL al formulario móv
     assert.match(String(url), /\/state\/geography$/);
     return new Response(JSON.stringify({
       regions: [{ id: 1, nombre: 'Región' }],
-      provinces: [{ id: 12, nombre: 'Provincia', region_id: 1 }],
-      communes: [{ id: 123, nombre: 'Comuna', provincia_id: 12 }],
+      provinces: [{ id: '12', nombre: 'Provincia', region_id: '1' }],
+      communes: [{ id: '123', nombre: 'Comuna', provincia_id: '12' }],
     }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
   try {
     const geography = await shared.fetchGeography();
     assert.equal(geography.provinces[0].id_region, 1);
     assert.equal(geography.communes[0].id_provincia, 12);
+    assert.equal(geography.provinces[0].id, 12);
+    assert.deepEqual(shared.buildGeographyTree(geography), {
+      Región: { Provincia: ['Comuna'] },
+    });
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -34,6 +34,7 @@ import { limitChileanPhone, phonePattern } from '../../utils/validation'
 
 import { API_MODE, apiService } from '../../services/api'
 import { registerLocal } from '../../services/demoAuth'
+import { normalizeGeography } from '../../utils/geography'
 
 const fieldStyles = {
   '& .MuiOutlinedInput-root': {
@@ -180,17 +181,7 @@ export default function Register() {
     apiService.getGeography()
       .then(raw => {
         if (!active) return
-        setRemoteGeography({
-          regions: Array.isArray(raw.regions) ? raw.regions : [],
-          provinces: Array.isArray(raw.provinces) ? raw.provinces.map(item => ({
-            ...item,
-            id_region: item.id_region ?? item.region_id,
-          })) : [],
-          communes: Array.isArray(raw.communes) ? raw.communes.map(item => ({
-            ...item,
-            id_provincia: item.id_provincia ?? item.provincia_id,
-          })) : [],
-        })
+        setRemoteGeography(normalizeGeography(raw))
       })
       .catch(error => {
         if (active) setErrorMsg(`No se pudieron cargar las regiones, provincias y comunas. ${error.message}`)

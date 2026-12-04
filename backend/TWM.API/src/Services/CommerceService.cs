@@ -228,14 +228,20 @@ public sealed class CommerceService(DatabaseService database, StateService state
             var destination = await RelationalStore.Query(
                 c,
                 tx,
-                "SELECT jsonb_build_object('comuna',co.nombre)::text FROM public.direccion d JOIN public.comuna co ON co.id=d.comuna_id WHERE d.id=@id",
+                "SELECT jsonb_build_object('comuna',co.nombre,'communeId',co.id,'provincia',pr.nombre,'region',re.nombre)::text FROM public.direccion d JOIN public.comuna co ON co.id=d.comuna_id JOIN public.provincia pr ON pr.id=co.provincia_id JOIN public.region re ON re.id=pr.region_id WHERE d.id=@id",
                 ct,
                 ("id", addressId.Value)
             );
             var zone = Rows(custom.FirstOrDefault())
                 .FirstOrDefault(z =>
                     Text(z, "ownerRut") == seller
-                    && Text(z, "comuna") == Text(destination.FirstOrDefault(), "comuna")
+                    && (
+                        Number(z, "communeId") > 0
+                            ? Number(z, "communeId") == Number(destination.FirstOrDefault(), "communeId")
+                            : Text(z, "comuna") == Text(destination.FirstOrDefault(), "comuna")
+                                && Text(z, "provincia") == Text(destination.FirstOrDefault(), "provincia")
+                                && Text(z, "region") == Text(destination.FirstOrDefault(), "region")
+                    )
                 );
             if (zone == null)
                 throw new ArgumentException("El vendedor no tiene una tarifa para esta comuna.");

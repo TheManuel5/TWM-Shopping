@@ -9,13 +9,15 @@ import useCollection from '../../hooks/useCollection'
 import { logEvent } from '../../data/localStore'
 import { confirmAction, notify } from '../../utils/feedback'
 import { emailPattern, isValidRut, phonePattern } from '../../utils/validation'
+import { normalizeGeography, sameGeographyId } from '../../utils/geography'
 
 const blankUser = { name: '', rut: '', email: '', phones: [''], birthDate: '', address: '', communeId: '', roles: ['Cliente'], status: 'Activo' }
-const blankCompany = { name: '', rut: '', email: '', phones: [''], website: '', address: '', comuna: '', category: '', status: 'Activa', hasPhysicalStore: true, tags: [], owner: { name: '', run: '', phone: '', email: '', address: '' } }
+const blankCompany = { name: '', rut: '', email: '', phones: [''], website: '', address: '', comuna: '', communeId: '', category: '', status: 'Activa', hasPhysicalStore: true, tags: [], owner: { name: '', run: '', phone: '', email: '', address: '' } }
 export default function AdminDirectory({ kind, seed }) {
   const company = kind === 'companies'
   const { user } = useAuth()
-  const [geography] = useCollection('geography', { communes: [] })
+  const [rawGeography] = useCollection('geography', { regions: [], provinces: [], communes: [] })
+  const geography = normalizeGeography(rawGeography)
   const [rows, setRows] = useCollection(kind, seed)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('Todos')
@@ -29,7 +31,14 @@ export default function AdminDirectory({ kind, seed }) {
   const [errors, setErrors] = useState({})
   const selected = rows.find(row => row.id === selectedId)
   const filtered = rows.filter(row => (!query || [row.name, row.rut, row.email, ...row.phones].join(' ').toLowerCase().includes(query.toLowerCase())) && (status === 'Todos' || row.status === status) && (company || role === 'Todos' || (role === 'Administrador' ? row.canAdmin : row.roles.includes(role))))
-  const startEdit = row => { setDraft(structuredClone(row || (company ? blankCompany : blankUser))); setErrors({}) }
+  const startEdit = row => {
+    const next = structuredClone(row || (company ? blankCompany : blankUser))
+    if (company && !next.communeId && next.comuna) {
+      const matches = geography.communes.filter(commune => commune.nombre === next.comuna)
+      if (matches.length === 1) next.communeId = matches[0].id
+    }
+    setDraft(next); setErrors({})
+  }
   const update = (key, value) => { setDraft(current => ({ ...current, [key]: value })); setErrors(current => ({ ...current, [key]: '' })) }
   const save = event => {
     event.preventDefault()
@@ -46,11 +55,12 @@ export default function AdminDirectory({ kind, seed }) {
     if (rows.some(row => row.id !== draft.id && row.email.toLowerCase() === draft.email.trim().toLowerCase())) nextErrors.email = 'Este correo ya existe.'
     if (rows.some(row => row.id !== draft.id && row.phones.some(phone => draft.phones.some(value => value.replace(/\D/g, '') === phone.replace(/\D/g, ''))))) nextErrors.phones = 'Un teléfono ya pertenece a otro registro.'
     if (company) {
+      if (draft.hasPhysicalStore && !draft.communeId) nextErrors.comuna = 'Selecciona una comuna.'
       if (draft.website && !/^https?:\/\/[\w.-]+\.[a-z]{2,}/i.test(draft.website)) nextErrors.website = 'Usa una URL que comience con https://.'
       if (!draft.owner.name.trim() || !isValidRut(draft.owner.run) || !emailPattern.test(draft.owner.email) || !phonePattern.test(draft.owner.phone) || !draft.owner.address.trim()) nextErrors.owner = 'Completa los datos válidos del emprendedor: nombre, RUN, correo, teléfono y dirección.'
     }
     if (Object.keys(nextErrors).length) { setErrors(nextErrors); return }
-    const saved = { ...draft, id: draft.id || Date.now(), name: draft.name.trim(), email: draft.email.trim().toLowerCase(), rut: draft.rut.toUpperCase(), address: draft.address.trim() }
+    const saved = { ...draft, id: draft.id || Date.now(), name: draft.name.trim(), email: draft.email.trim().toLowerCase(), rut: draft.rut.toUpperCase(), address: draft.address.trim(), ...(company && draft.hasPhysicalStore ? { communeId: Number(draft.communeId) } : {}) }
     setRows(current => draft.id ? current.map(row => row.id === draft.id ? saved : row) : [...current, saved])
     setSelectedId(API_MODE ? saved.rut : saved.id); setDraft(null); setPage(0)
     logEvent(`${draft.id ? 'Actualizar' : 'Crear'} ${company ? 'empresa' : 'usuario'}`, saved)
@@ -75,8 +85,14 @@ export default function AdminDirectory({ kind, seed }) {
       {!company && <TextField select  label="Roles" value={draft.roles} onChange={event => update('roles', event.target.value)} error={Boolean(errors.roles)} helperText={errors.roles} slotProps={{ select: { multiple: true } }}><MenuItem value="Cliente">Cliente</MenuItem><MenuItem value="Emprendedor">Emprendedor</MenuItem></TextField>}
       {company && <>
         {field('website', 'Sitio web (opcional)', { required: false })}
-        {field('comuna', 'Comuna')}
-        <TextField select label="Tipo de tienda" value={draft.hasPhysicalStore ? 'fisica' : 'online'} onChange={event => update('hasPhysicalStore', event.target.value === 'fisica')}><MenuItem value="fisica">Con tienda física</MenuItem><MenuItem value="online">Solo en línea</MenuItem></TextField>
+        <TextField select required={draft.hasPhysicalStore} label="Comuna del local" value={draft.communeId || ''} disabled={!draft.hasPhysicalStore} error={Boolean(errors.comuna)} helperText={errors.comuna} onChange={event => { const commune = geography.communes.find(item => sameGeographyId(item.id, event.target.value)); update('communeId', commune?.id ?? ''); update('comuna', commune?.nombre ?? '') }}>
+          {geography.communes.map(commune => {
+            const province = geography.provinces.find(item => sameGeographyId(item.id, commune.id_provincia))
+            const region = geography.regions.find(item => sameGeographyId(item.id, province?.id_region))
+            return <MenuItem key={commune.id} value={commune.id}>{[commune.nombre, province?.nombre, region?.nombre].filter(Boolean).join(' · ')}</MenuItem>
+          })}
+        </TextField>
+        <TextField select label="Tipo de tienda" value={draft.hasPhysicalStore ? 'fisica' : 'online'} onChange={event => { const hasPhysicalStore = event.target.value === 'fisica'; update('hasPhysicalStore', hasPhysicalStore); if (!hasPhysicalStore) { update('communeId', ''); update('comuna', '') } }}><MenuItem value="fisica">Con tienda física</MenuItem><MenuItem value="online">Solo en línea</MenuItem></TextField>
         <Divider /><Typography  sx={{ fontWeight: 800 }}>Datos del emprendedor</Typography>
         {errors.owner && <Typography color="error" variant="caption">{errors.owner}</Typography>}
         {[['name', 'Nombre del emprendedor'], ['run', 'RUN del emprendedor'], ['email', 'Correo del emprendedor'], ['phone', 'Teléfono del emprendedor'], ['address', 'Dirección del emprendedor']].map(([key, label]) => <TextField key={key} label={label} size="small" required slotProps={key === 'address' && draft.id ? { input: { readOnly: true } } : undefined} helperText={key === 'address' && draft.id ? 'La dirección personal se gestiona desde Perfil y direcciones.' : ''} value={draft.owner[key]} onChange={event => update('owner', { ...draft.owner, [key]: event.target.value })} />)}

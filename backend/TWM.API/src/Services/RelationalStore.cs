@@ -532,6 +532,7 @@ public sealed partial class RelationalStore
                         communeMap.GetValueOrDefault(Text(address, "comuna_id")),
                         "nombre"
                     ),
+                    ["communeId"] = Number(address, "comuna_id"),
                     ["status"] = "Activa",
                     ["hasPhysicalStore"] = address != null,
                     ["ownerRut"] = Text(owner, "run"),

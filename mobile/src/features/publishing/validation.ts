@@ -217,7 +217,7 @@ export function validateCompanyDraft(
     if (!draft.address.trim() || !streetNumberPattern.test(draft.address.trim())) {
       errors.address = 'Indica calle y número del local (ej: Los Leones 450).';
     }
-    if (!draft.comuna.trim()) errors.comuna = 'Selecciona una comuna existente.';
+    if (!draft.comuna.trim() || !draft.communeId) errors.comuna = 'Selecciona una comuna existente.';
   }
 
   if (!draft.phones.length || draft.phones.some((phone) => !phonePattern.test(phone.trim()))) {

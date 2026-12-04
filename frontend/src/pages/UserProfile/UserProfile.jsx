@@ -188,7 +188,7 @@ export default function UserProfile() {
     setAddressDialogOpen(true)
   }
 
-  const saveAddress = () => {
+  const saveAddress = (location) => {
     if (['name', 'region', 'province', 'commune', 'street', 'number'].some(field => !String(addressDraft[field]).trim())) { notify('Completa todos los campos obligatorios de la dirección.', 'error'); return }
     const mustRemainPrimary =
       editingAddressId &&
@@ -199,6 +199,10 @@ export default function UserProfile() {
     const savedAddress = {
       ...addressDraft,
       id: editingAddressId ?? Date.now(),
+      commune: location?.commune ?? addressDraft.commune,
+      province: location?.province ?? addressDraft.province,
+      region: location?.region ?? addressDraft.region,
+      communeId: location?.communeId ?? addressDraft.communeId,
       primary: mustRemainPrimary ? true : addressDraft.primary,
     }
 

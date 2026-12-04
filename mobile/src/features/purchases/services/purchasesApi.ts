@@ -1,4 +1,5 @@
 import { apiGet, apiPost, apiPut, type GeographyCollection } from '@/services/api';
+import { normalizeGeography } from '@/services/api/geography';
 import type { Listing } from '@/features/catalog/types';
 import type {
   CartItem,
@@ -487,12 +488,7 @@ export function extractPurchasesSnapshot(
     .map(mapRawAddress)
     .filter((item): item is PurchaseAddress => Boolean(item));
 
-  const geoRaw = (collections.geography || {}) as Partial<GeographyCollection>;
-  const geography: GeographyCollection = {
-    regions: Array.isArray(geoRaw.regions) ? geoRaw.regions : [],
-    provinces: Array.isArray(geoRaw.provinces) ? geoRaw.provinces : [],
-    communes: Array.isArray(geoRaw.communes) ? geoRaw.communes : [],
-  };
+  const geography = normalizeGeography(collections.geography);
 
   const users = arr(collections.users) as RawRecord[];
   const myUser = users.find((u) => str(u.rut) === userRut);
