@@ -141,7 +141,7 @@ public sealed class AccountService(DatabaseService database)
         await RelationalStore.Exec(
             c,
             null,
-            $"UPDATE public.{table} SET passwd=@hash WHERE run=@rut AND passwd=@old",
+            $"SELECT public.fn_crud_update_{table}_password(@rut::varchar(10),@hash::text,@old::text)",
             ct,
             ("hash", hash),
             ("rut", rut),
@@ -167,7 +167,7 @@ public sealed class AccountService(DatabaseService database)
         await RelationalStore.Exec(
             c,
             tx,
-            "UPDATE public.cliente SET passwd=@hash WHERE run=@rut;UPDATE public.emprendedor SET passwd=@hash WHERE run=@rut",
+            "SELECT public.fn_crud_update_cliente_password(@rut::varchar(10),@hash::text);SELECT public.fn_crud_update_emprendedor_password(@rut::varchar(10),@hash::text)",
             ct,
             ("hash", hash),
             ("rut", rut)
@@ -278,6 +278,7 @@ public sealed class AccountService(DatabaseService database)
             new JsonObject
             {
                 ["id"] = addressId,
+                ["cpostal"] = addressId,
                 ["codpostal"] = addressId.ToString(),
                 ["calle"] = request.Address.Street.Trim(),
                 ["numero"] = request.Address.Number,
@@ -351,16 +352,6 @@ public sealed class AccountService(DatabaseService database)
         )
             throw new ArgumentException("Fecha inválida.");
         var names = Text(profile, "fullName").Trim().Split(' ', 2);
-        await RelationalStore.Exec(
-            c,
-            tx,
-            "UPDATE public.cliente SET nombre=@name,apellido=@surname,fechanac=@birth WHERE run=@rut;UPDATE public.emprendedor SET nombre=@name,apellido=@surname,fechanac=@birth WHERE run=@rut",
-            ct,
-            ("rut", rut),
-            ("name", names[0]),
-            ("surname", names.Length > 1 ? names[1] : ""),
-            ("birth", birth)
-        );
         var isClient = await RelationalStore.Query(
             c,
             tx,
@@ -368,6 +359,29 @@ public sealed class AccountService(DatabaseService database)
             ct,
             ("rut", rut)
         );
+        var profileFields = new JsonObject
+        {
+            ["nombre"] = names[0],
+            ["apellido"] = names.Length > 1 ? names[1] : "",
+            ["fechanac"] = birth.ToString("yyyy-MM-dd"),
+        };
+        if (isClient.Count > 0)
+            await RelationalStore.UpdateClientPartial(
+                c,
+                tx,
+                rut,
+                profileFields,
+                ct
+            );
+        else
+            await RelationalStore.Update(
+                c,
+                tx,
+                "emprendedor",
+                new JsonObject { ["run"] = rut },
+                profileFields,
+                ct
+            );
         await RelationalStore.Contacts(
             c,
             tx,

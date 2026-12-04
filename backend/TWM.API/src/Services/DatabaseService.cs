@@ -31,6 +31,10 @@ public sealed class DatabaseService(IConfiguration config)
             SELECT
                 to_regclass('twm_meta.schema_migrations') IS NOT NULL
                 AND EXISTS (SELECT 1 FROM twm_meta.schema_migrations WHERE version = '002_twm_app_support')
+                AND EXISTS (SELECT 1 FROM twm_meta.schema_migrations WHERE version = '004_app_compatibility')
+                AND EXISTS (SELECT 1 FROM twm_meta.schema_migrations WHERE version = '005_password_crud')
+                AND EXISTS (SELECT 1 FROM twm_meta.schema_migrations WHERE version = '006_delivered_crud_defaults')
+                AND EXISTS (SELECT 1 FROM twm_meta.schema_migrations WHERE version = '007_delivered_relations')
                 AND to_regclass('shopping_ui.state_version') IS NOT NULL
                 AND to_regclass('public.cotizacion') IS NOT NULL
                 AND to_regprocedure('public.fn_crud_select(text,jsonb,integer)') IS NOT NULL

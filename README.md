@@ -34,7 +34,7 @@ Marketplace de productos y servicios para compradores, vendedores y administrado
 - **Postventa:** estados de pedido, seguimiento, devoluciones parciales, reseñas de compras entregadas, preguntas y respuestas, y mensajería.
 - **Paneles:** panel personal de compras y ventas por cuenta, y panel de administración general con directorio de usuarios.
 - **Reportes:** reportes comerciales, funciones SQL con parámetros y filtros JSON, exportación a PDF y administración de las tablas `public`.
-- **Administración SQL:** catálogo ejecutable de funciones de la base y vista de triggers, disponible desde el acceso discreto «Funciones SQL» para Admin.
+- **Administración SQL:** catálogo de funciones y vista de triggers en «Funciones Olga», disponible desde el acceso discreto para Admin.
 
 La interfaz se adapta a móvil, muestra Skeleton durante la carga y mensajes visibles ante errores y conflictos.
 
@@ -139,9 +139,9 @@ La instancia aislada de esta entrega ya tiene asignado ese permiso Admin. El scr
 - La API usa la base configurada en `backend/TWM.API/.env`; aquí apunta a `twm_shopping_entrega_test` en la instancia local aislada.
 - Las claves legacy se conservan. Si no se pueden verificar al iniciar sesión, el administrador puede asignar una contraseña nueva con el script local; no se crean ni se cambian contraseñas de otras cuentas.
 - Al arrancar, la API valida el esquema con consultas de solo lectura. Para la base entregada, aplica los cambios de `database/migrations/` manualmente con `backend/scripts/Apply-DatabaseMigrations.ps1`; el arranque no ejecuta DDL.
-- Las migraciones 001–003 preparan actualización parcial de Cliente (RUN inmutable), datos auxiliares de aplicación, cotizaciones y compatibilidad BCrypt. En el entorno de desarrollo actual se aplicaron solo a `twm_shopping_entrega_test`; la adaptación completa de catálogo, compras, reportes y otras relaciones sigue en `TODO.md`.
+- Las migraciones 001–007 preparan actualización parcial de Cliente (RUN inmutable), datos auxiliares, cotizaciones, compatibilidad del modelo, CRUD por funciones y credenciales BCrypt. Se aplicaron solo a bases locales aisladas; la base anterior se conserva. Una base nueva cargada desde los cuatro TXT respondió en `/api/state`, pero los flujos completos siguen pendientes de validación en `TODO.md`.
 - El arranque no ejecuta los inserts ni modifica los cuatro SQL originales.
-- El ciclo completo de precios y cotizaciones se revisará junto con la adaptación de consultas pendiente en el paso 5 de `TODO.md`.
+- La equivalencia de precios y cotizaciones está implementada en la capa de compatibilidad; el ciclo completo aún requiere validación manual en `TODO.md`.
 
 ## Fotografías del catálogo
 

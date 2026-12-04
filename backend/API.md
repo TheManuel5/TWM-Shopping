@@ -69,11 +69,11 @@ Para habilitar el acceso Admin de una cuenta ya existente y establecer su contra
 .\backend\scripts\Set-LocalPassword.ps1 -Rut '20.000.001-3'
 ```
 
-El panel **Funciones SQL** se abre en `/admin/funciones-sql`. Esa ruta puede cargar sin descargar el estado completo de la tienda, para permitir la administración de funciones mientras se completa la adaptación de las lecturas.
+El panel **Funciones Olga** se abre en `/admin/funciones-sql`, solo para Admin. Esa ruta puede cargar sin descargar el estado completo de la tienda. Las llamadas de funciones no trigger se ejecutan dentro de una transacción revertida; las funciones trigger se ejercitan mediante su operación CRUD asociada.
 
 La actualización de Cliente requiere `key: { "run": "..." }` y `fields` con uno o más de `nombre`, `apellido` o `fechanac`. Se actualizan solo los campos enviados; el RUN es inmutable y no se admite cambiarlo. Ejemplo: `fields: { "apellido": "Flores" }` conserva nombre, fecha de nacimiento y contraseña.
 
-La compatibilidad completa de lecturas, compras, reportes y tablas separadas sigue documentada como pendiente en `TODO.md`; aplicar migraciones no implica que todos esos flujos ya estén adaptados.
+La carga inicial de estado y escrituras representativas se verificaron sobre una instalación limpia de los cuatro TXT. El inicio de sesión Admin y los flujos completos de catálogo, compra, devoluciones, mensajería y reportes siguen pendientes de verificación manual; el detalle está en `TODO.md`.
 
 ## Actualización para entrega_mejorada
 

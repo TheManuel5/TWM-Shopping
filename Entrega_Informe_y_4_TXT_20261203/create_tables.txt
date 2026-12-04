@@ -1,3 +1,7 @@
+-- TWM Shopping: despues de cargar los cuatro TXT (create_tables, funciones,
+-- inserts y triggers), aplicar database/migrations/001..007 con
+-- backend/scripts/Apply-DatabaseMigrations.ps1. Las migraciones agregan la
+-- compatibilidad de la API sin borrar ni renombrar objetos de esta entrega.
 -- Base vacía PostgreSQL. Fuente principal: MER_sin_herencia.
 
 

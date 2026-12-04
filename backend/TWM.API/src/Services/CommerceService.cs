@@ -101,7 +101,7 @@ public sealed class CommerceService(DatabaseService database, StateService state
                 found = await RelationalStore.Query(
                     c,
                     tx,
-                    "SELECT jsonb_build_object('net',fn_precio_servicio(s.id,o.emprendedor_id),'age',s.edadminima,'mode',s.descripcion->>'Modalidad','name',s.nombre,'seller',coalesce(e.nombre,r.nombre||' '||r.apellido))::text FROM public.servicio s JOIN public.ofrecers o ON o.servicio_id=s.id JOIN public.emprendedor r ON r.run=o.emprendedor_id LEFT JOIN public.empresa e ON e.rut=r.empresa_id WHERE s.id=@id AND o.emprendedor_id=@seller AND s.activo AND NOT s.ocultoporinactividad",
+                    "SELECT jsonb_build_object('net',fn_precio_servicio(s.id,o.emprendedor_id),'age',s.edadminima,'mode',s.\"descripción\"->>'Modalidad','name',s.nombre,'seller',coalesce(e.nombre,r.nombre||' '||r.apellido))::text FROM public.servicio s JOIN public.ofrecers o ON o.servicio_id=s.id JOIN public.emprendedor r ON r.run=o.emprendedor_id LEFT JOIN public.empresa e ON e.rut=r.empresa_id WHERE s.id=@id AND o.emprendedor_id=@seller AND s.activo AND NOT s.ocultoporinactividad",
                     ct,
                     ("id", item),
                     ("seller", owner)
@@ -181,6 +181,7 @@ public sealed class CommerceService(DatabaseService database, StateService state
                     ["dbId"] = item,
                     ["variant"] = variant,
                     ["qty"] = qty,
+                    ["age"] = Number(product, "age"),
                     ["net"] = price,
                     ["quoteId"] = line.QuoteId ?? "",
                 }
@@ -341,10 +342,11 @@ public sealed class CommerceService(DatabaseService database, StateService state
                 ["cliente_id"] = rut,
                 ["direccion_id"] = plan.AddressId!.Value,
                 ["empresa"] = "Por asignar",
+                ["fechasalida"] = DateTime.Today.ToString("yyyy-MM-dd"),
+                ["fechallegada"] = null,
+                ["valor"] = Number(plan.Totals, "shipping"),
             };
-            if (plan.FixedShipping)
-                shipping["valor"] = Number(plan.Totals, "shipping");
-            else
+            if (!plan.FixedShipping)
             {
                 shipping["peso"] = plan.Weight;
                 shipping["altura"] = plan.Height;
@@ -369,7 +371,19 @@ public sealed class CommerceService(DatabaseService database, StateService state
                 ["id"] = orderId,
                 ["cliente_id"] = rut,
                 ["emprendedor_id"] = plan.Seller,
-                ["despacho"] = shippingId,
+                ["fecha"] = DateTime.Today.ToString("yyyy-MM-dd"),
+                ["fechahora"] = DateTime.Now,
+                ["valorbruto"] = (int)Math.Round(Number(plan.Totals, "subtotal") / 1.19m),
+                ["iva"] = 19,
+                ["descuento"] = (int)Math.Round(Number(plan.Totals, "discount") / 1.19m),
+                ["descuentomanual"] = 0,
+                ["porcentajedescuento"] = 0,
+                ["totalneto"] = (int)Number(plan.Totals, "net"),
+                ["montoiva"] = (int)Number(plan.Totals, "iva"),
+                ["total"] = (int)Number(plan.Totals, "total"),
+                ["despacho"] = shippingId.HasValue,
+                ["envio_id"] = shippingId,
+                ["estado"] = "En Preparación",
                 ["descripcion"] = "Venta registrada desde Shopping",
             },
             ct
@@ -391,7 +405,8 @@ public sealed class CommerceService(DatabaseService database, StateService state
                         ["cliente_id"] = rut,
                         ["emprendedor_id"] = plan.Seller,
                         ["cantidad"] = qty,
-                        ["preciounitario"] = 0,
+                        ["preciounitario"] = (int)Number(row, "net"),
+                        ["edadminimaaplicada"] = (int)Number(row, "age"),
                         ["direccion_id"] = plan.AddressId,
                     },
                     ct
@@ -409,7 +424,8 @@ public sealed class CommerceService(DatabaseService database, StateService state
                         ["cliente_id"] = rut,
                         ["emprendedor_id"] = plan.Seller,
                         ["cantidad"] = qty,
-                        ["preciounitario"] = 0,
+                        ["preciounitario"] = (int)Number(row, "net"),
+                        ["edadminimaaplicada"] = (int)Number(row, "age"),
                     },
                     ct
                 );

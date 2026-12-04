@@ -53,7 +53,7 @@ public sealed class ImportedCredentialMigration(DatabaseService database)
                 var changed = await RelationalStore.Exec(
                     connection,
                     null,
-                    $"UPDATE public.{table} SET passwd=@hash WHERE run=@rut AND passwd=@old",
+                    $"SELECT public.fn_crud_update_{table}_password(@rut::varchar(10),@hash::text,@old::text)",
                     token,
                     ("hash", hash),
                     ("rut", rut),
@@ -118,7 +118,7 @@ public sealed class ImportedCredentialMigration(DatabaseService database)
                     await RelationalStore.Exec(
                         connection,
                         null,
-                        $"UPDATE public.{table} SET passwd=@hash WHERE run=@rut AND passwd=@old",
+                        $"SELECT public.fn_crud_update_{table}_password(@rut::varchar(10),@hash::text,@old::text)",
                         token,
                         ("hash", next),
                         ("rut", rut),

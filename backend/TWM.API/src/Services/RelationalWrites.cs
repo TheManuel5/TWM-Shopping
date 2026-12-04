@@ -80,6 +80,13 @@ public sealed partial class RelationalStore
             WHERE n.nspname='public' AND p.prokind='f'
               AND p.proname=ANY(@functions::text[])
             ORDER BY array_position(@functions::text[],p.proname),
+                CASE
+                    WHEN p.proargnames[1]='p_datos' AND format_type(p.proargtypes[0],NULL)='jsonb' THEN 0
+                    WHEN p.pronargs=2 AND p.proargnames[1]='p_clave' AND p.proargnames[2]='p_cambios'
+                        AND format_type(p.proargtypes[0],NULL)='jsonb' AND format_type(p.proargtypes[1],NULL)='jsonb' THEN 0
+                    WHEN p.pronargs=1 AND p.proargnames[1]='p_clave' AND format_type(p.proargtypes[0],NULL)='jsonb' THEN 0
+                    ELSE 1
+                END,
                 CASE WHEN EXISTS (
                     SELECT 1 FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY AS arg(t,n)
                     WHERE coalesce(p.proargnames[arg.n],'')='p_passwd' AND format_type(arg.t,NULL)='text'
@@ -124,6 +131,7 @@ public sealed partial class RelationalStore
             JOIN pg_namespace n ON n.oid=p.pronamespace
             WHERE n.nspname='public' AND p.prokind='f' AND p.proname=ANY(@functions::text[])
             ORDER BY array_position(@functions::text[],p.proname),
+                CASE WHEN p.proargnames[1]='p_datos' AND format_type(p.proargtypes[0],NULL)='jsonb' THEN 0 ELSE 1 END,
                 CASE WHEN EXISTS (
                     SELECT 1 FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY AS arg(t,n)
                     WHERE coalesce(p.proargnames[arg.n],'')='p_passwd' AND format_type(arg.t,NULL)='text'
@@ -469,6 +477,13 @@ public sealed partial class RelationalStore
         CancellationToken ct
     )
     {
+        if (table is "comunicarp" or "comunicars"
+            && fields.TryGetPropertyValue("mensajeria_id", out var messageId))
+        {
+            fields.Remove("mensajeria_id");
+            fields["mensaje_id"] = messageId?.DeepClone();
+        }
+
         if (action == "insert")
         {
             await Insert(c, tx, table, fields, ct);
@@ -483,14 +498,7 @@ public sealed partial class RelationalStore
             if (fields.ContainsKey("run") || fields.ContainsKey("RUN"))
                 throw new ArgumentException("El RUN del cliente es inmutable.");
 
-            await Exec(
-                c,
-                tx,
-                "SELECT public.fn_crud_update_cliente_parcial(@run::varchar(10),@fields::jsonb)",
-                ct,
-                ("run", run),
-                ("fields", fields.ToJsonString())
-            );
+            await UpdateClientPartial(c, tx, run, fields, ct);
             return;
         }
 
@@ -498,6 +506,62 @@ public sealed partial class RelationalStore
             await Update(c, tx, table, key ?? new JsonObject(), fields, ct);
         else
             await Delete(c, tx, table, key ?? new JsonObject(), ct);
+    }
+
+    public static async Task UpdateClientPartial(
+        NpgsqlConnection c,
+        NpgsqlTransaction tx,
+        string run,
+        JsonObject fields,
+        CancellationToken ct
+    )
+    {
+        if (run == "" || TryGetInsensitive(fields, "run", out _))
+            throw new ArgumentException("El RUN del cliente es inmutable y se indica como clave.");
+        await Exec(
+            c,
+            tx,
+            "SELECT public.fn_crud_update_cliente_parcial(@run::varchar(10),@fields::jsonb)",
+            ct,
+            ("run", run),
+            ("fields", fields.ToJsonString())
+        );
+    }
+
+    static async Task DeleteListingOffers(
+        NpgsqlConnection c,
+        NpgsqlTransaction tx,
+        string table,
+        string itemColumn,
+        int itemId,
+        string seller,
+        bool includeNoEndDate,
+        CancellationToken ct
+    )
+    {
+        var endFilter = includeNoEndDate
+            ? "(ffin IS NULL OR ffin>=CURRENT_DATE)"
+            : "ffin>=CURRENT_DATE";
+        var offers = await Query(
+            c,
+            tx,
+            $"SELECT to_jsonb(t)::text FROM public.{table} t WHERE {itemColumn}=@id AND emprendedor_id=@seller AND {endFilter}",
+            ct,
+            ("id", itemId),
+            ("seller", seller)
+        );
+        foreach (var offer in offers)
+            await Delete(
+                c,
+                tx,
+                table,
+                new JsonObject
+                {
+                    [itemColumn] = offer?[itemColumn]?.DeepClone(),
+                    ["oferta_id"] = offer?["oferta_id"]?.DeepClone(),
+                },
+                ct
+            );
     }
 
     public async Task Write(
@@ -520,18 +584,18 @@ public sealed partial class RelationalStore
                 {
                     var id = int.TryParse(Id(node), out var n)
                         ? n
-                        : await Next(c, tx, "categoría", "id", ct);
+                        : await Next(c, tx, "categoria", "id", ct);
                     var exists = await Query(
                         c,
                         tx,
-                        "SELECT to_jsonb(t)::text FROM public.categoría t WHERE id=@id",
+                        "SELECT to_jsonb(t)::text FROM public.categoria t WHERE id=@id",
                         ct,
                         ("id", id)
                     );
                     await Crud(
                         c,
                         tx,
-                        "categoría",
+                        "categoria",
                         exists.Count == 0 ? "insert" : "update",
                         new()
                         {
@@ -563,7 +627,7 @@ public sealed partial class RelationalStore
             var current = await Query(
                 c,
                 tx,
-                "SELECT to_jsonb(t)::text FROM public.categoría t",
+                "SELECT to_jsonb(t)::text FROM public.categoria t",
                 ct
             );
             foreach (var node in current.OrderByDescending(x => Number(x, "id")))
@@ -571,7 +635,7 @@ public sealed partial class RelationalStore
                     await Crud(
                         c,
                         tx,
-                        "categoría",
+                        "categoria",
                         "delete",
                         new(),
                         new() { ["id"] = node!["id"]!.DeepClone() },
@@ -581,13 +645,32 @@ public sealed partial class RelationalStore
         }
         if (resource == "wishlist")
         {
-            await Exec(
-                c,
-                tx,
-                "DELETE FROM public.desearp WHERE cliente_id=@rut;DELETE FROM public.desears WHERE cliente_id=@rut",
-                ct,
-                ("rut", rut)
-            );
+            foreach (var (table, key) in new[]
+            {
+                ("desearp", "producto_id"),
+                ("desears", "servicio_id"),
+            })
+            {
+                var saved = await Query(
+                    c,
+                    tx,
+                    $"SELECT to_jsonb(t)::text FROM public.{table} t WHERE cliente_id=@rut",
+                    ct,
+                    ("rut", rut)
+                );
+                foreach (var entry in saved)
+                    await Delete(
+                        c,
+                        tx,
+                        table,
+                        new JsonObject
+                        {
+                            [key] = entry?[key]?.DeepClone(),
+                            ["cliente_id"] = rut,
+                        },
+                        ct
+                    );
+            }
             foreach (var row in rows)
             {
                 var service = Text(row, "tipo", Text(row, "type")) == "Servicio";
@@ -623,7 +706,7 @@ public sealed partial class RelationalStore
                 var category = await Query(
                     c,
                     tx,
-                    "SELECT to_jsonb(t)::text FROM public.categoría t WHERE nombre=@name ORDER BY id LIMIT 1",
+                    "SELECT to_jsonb(t)::text FROM public.categoria t WHERE nombre=@name ORDER BY id LIMIT 1",
                     ct,
                     ("name", Text(row, "categoria"))
                 );
@@ -880,13 +963,15 @@ public sealed partial class RelationalStore
                         );
                 }
                 if (row?["oferta"] == null && before?["oferta"] != null)
-                    await Exec(
+                    await DeleteListingOffers(
                         c,
                         tx,
-                        $"DELETE FROM public.{(service ? "ofertars" : "ofertarp")} WHERE {(service ? "servicio_id" : "producto_id")}=@id AND emprendedor_id=@seller AND (ffin IS NULL OR ffin>=CURRENT_DATE)",
-                        ct,
-                        ("id", id),
-                        ("seller", seller)
+                        service ? "ofertars" : "ofertarp",
+                        service ? "servicio_id" : "producto_id",
+                        id,
+                        seller,
+                        true,
+                        ct
                     );
                 if (
                     row?["oferta"] is JsonObject offer
@@ -908,13 +993,15 @@ public sealed partial class RelationalStore
                         ct
                     );
                     var tableOffer = service ? "ofertars" : "ofertarp";
-                    await Exec(
+                    await DeleteListingOffers(
                         c,
                         tx,
-                        $"DELETE FROM public.{tableOffer} WHERE {(service ? "servicio_id" : "producto_id")}=@id AND emprendedor_id=@seller AND ffin>=CURRENT_DATE",
-                        ct,
-                        ("id", id),
-                        ("seller", seller)
+                        tableOffer,
+                        service ? "servicio_id" : "producto_id",
+                        id,
+                        seller,
+                        false,
+                        ct
                     );
                     foreach (
                         var variant in service
@@ -940,15 +1027,6 @@ public sealed partial class RelationalStore
             {
                 if (before == null)
                     throw new ArgumentException("Los pedidos se crean por checkout.");
-                await Crud(
-                    c,
-                    tx,
-                    "venta",
-                    "update",
-                    new() { ["estado"] = DbStatus(Text(row, "status")) },
-                    new() { ["id"] = DbId(before) },
-                    ct
-                );
                 if (Text(row, "status") != Text(before, "status"))
                     await Exec(
                         c,
@@ -995,13 +1073,17 @@ public sealed partial class RelationalStore
                     if (status is "Enviado" or "En reparto" or "Entregado" or "Recibido")
                     {
                         var shippingState = status == "Recibido" ? "Entregado" : DbStatus(status);
-                        await Exec(
+                        var shippingFields = new JsonObject { ["estado"] = shippingState };
+                        if (shippingState == "Entregado")
+                            shippingFields["fechallegada"] = DateTime.Today.ToString("yyyy-MM-dd");
+                        await Crud(
                             c,
                             tx,
-                            "UPDATE public.envio SET estado=@status,fechallegada=CASE WHEN @status='Entregado' THEN CURRENT_DATE ELSE fechallegada END WHERE seguimiento=@id",
-                            ct,
-                            ("id", shipmentId),
-                            ("status", shippingState)
+                            "envio",
+                            "update",
+                            shippingFields,
+                            new() { ["seguimiento"] = shipmentId },
+                            ct
                         );
                     }
                 }
@@ -1194,15 +1276,11 @@ public sealed partial class RelationalStore
                     ct
                 );
                 var ownerNames = Text(row?["owner"], "name").Trim().Split(' ', 2);
-                await Exec(
-                    c,
-                    tx,
-                    "UPDATE public.emprendedor SET nombre=@name,apellido=@surname WHERE run=@rut;UPDATE public.cliente SET nombre=@name,apellido=@surname WHERE run=@rut",
-                    ct,
-                    ("name", ownerNames[0]),
-                    ("surname", ownerNames.Length > 1 ? ownerNames[1] : ""),
-                    ("rut", owner)
-                );
+                var ownerFields = new JsonObject
+                {
+                    ["nombre"] = ownerNames[0],
+                    ["apellido"] = ownerNames.Length > 1 ? ownerNames[1] : "",
+                };
                 var ownerClient = await Query(
                     c,
                     tx,
@@ -1210,6 +1288,9 @@ public sealed partial class RelationalStore
                     ct,
                     ("rut", owner)
                 );
+                if (ownerClient.Count > 0)
+                    await UpdateClientPartial(c, tx, owner, ownerFields, ct);
+                await Update(c, tx, "emprendedor", new() { ["run"] = owner }, ownerFields, ct);
                 await Contacts(
                     c,
                     tx,
@@ -1256,6 +1337,8 @@ public sealed partial class RelationalStore
                         new()
                         {
                             ["id"] = addressId,
+                            ["cpostal"] = addressId,
+                            ["codpostal"] = addressId.ToString(),
                             ["calle"] = parsed.Groups[1].Value,
                             ["numero"] = int.Parse(parsed.Groups[2].Value),
                             ["comuna_id"] = Number(commune[0], "id"),
@@ -1275,13 +1358,27 @@ public sealed partial class RelationalStore
                         );
                 }
                 else
-                    await Exec(
+                {
+                    var links = await Query(
                         c,
                         tx,
-                        "DELETE FROM public.tienedirempresa WHERE empresa_id=@rut",
+                        "SELECT to_jsonb(t)::text FROM public.tienedirempresa t WHERE empresa_id=@rut",
                         ct,
                         ("rut", companyRut)
                     );
+                    foreach (var link in links)
+                        await Delete(
+                            c,
+                            tx,
+                            "tienedirempresa",
+                            new JsonObject
+                            {
+                                ["empresa_id"] = link?["empresa_id"]?.DeepClone(),
+                                ["direccion_id"] = link?["direccion_id"]?.DeepClone(),
+                            },
+                            ct
+                        );
+                }
             }
             else if (resource.StartsWith("addresses:"))
             {
@@ -1312,6 +1409,8 @@ public sealed partial class RelationalStore
                         new()
                         {
                             ["id"] = id,
+                            ["cpostal"] = id,
+                            ["codpostal"] = id.ToString(),
                             ["calle"] = Text(row, "street"),
                             ["numero"] = number,
                             ["pasaje"] = Text(row, "department"),
@@ -1410,19 +1509,26 @@ public sealed partial class RelationalStore
             }
         )
         {
-            if (values.Count == 0)
-                continue;
-            await Exec(c, tx, $"DELETE FROM public.{table} WHERE {column}=@rut", ct, ("rut", rut));
+            var existing = await Query(
+                c,
+                tx,
+                $"SELECT to_jsonb(t)::text FROM public.{table} t WHERE {column}=@rut",
+                ct,
+                ("rut", rut)
+            );
+            foreach (var row in existing)
+                await Delete(c, tx, table, new JsonObject { [field] = row?[field]?.DeepClone() }, ct);
             foreach (var item in values)
             {
-                var value =
-                    field == "telefono"
-                        ? System.Text.RegularExpressions.Regex.Replace(
-                            item?.ToString() ?? "",
-                            @"[^+0-9]",
-                            ""
-                        )
-                        : item!.ToString();
+                var value = item?.ToString() ?? "";
+                if (field == "telefono")
+                {
+                    value = System.Text.RegularExpressions.Regex.Replace(value, @"\D", "");
+                    if (value.Length == 11 && value.StartsWith("56", StringComparison.Ordinal))
+                        value = value[2..];
+                    if (!int.TryParse(value, out _))
+                        throw new ArgumentException("La base recibida almacena teléfonos nacionales de hasta 10 cifras.");
+                }
                 await Insert(
                     c,
                     tx,
@@ -1484,16 +1590,6 @@ public sealed partial class RelationalStore
                 ct
             );
         }
-        await Exec(
-            c,
-            tx,
-            "UPDATE public.cliente SET nombre=@name,apellido=@surname,fechanac=@born::date WHERE run=@rut;UPDATE public.emprendedor SET nombre=@name,apellido=@surname,fechanac=@born::date WHERE run=@rut",
-            ct,
-            ("rut", rut),
-            ("name", names[0]),
-            ("surname", names.Length > 1 ? names[1] : ""),
-            ("born", Text(row, "birthDate"))
-        );
         await Contacts(
             c,
             tx,
@@ -1533,6 +1629,8 @@ public sealed partial class RelationalStore
             var fields = new JsonObject
             {
                 ["id"] = addressId,
+                ["cpostal"] = addressId,
+                ["codpostal"] = addressId.ToString(),
                 ["calle"] = parsed.Groups[1].Value,
                 ["numero"] = int.Parse(parsed.Groups[2].Value),
                 ["comuna_id"] = commune,

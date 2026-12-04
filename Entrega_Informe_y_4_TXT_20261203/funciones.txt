@@ -2293,3 +2293,5 @@ SELECT * FROM fn_jerarquia();
 
 CREATE OR REPLACE VIEW v_empresas_superficie AS
 SELECT * FROM fn_empresas_superficie();
+-- TWM Shopping: cargar despues de create_tables.txt. Tras triggers.txt,
+-- aplicar database/migrations/001..007 con backend/scripts/Apply-DatabaseMigrations.ps1.

@@ -135,7 +135,7 @@ export default function FuncionesSqlPage() {
 
   return (
     <Box sx={{ maxWidth: 1200, mx: 'auto' }}>
-      <Typography variant="h4">Funciones SQL</Typography>
+      <Typography variant="h4">Funciones Olga</Typography>
       <Typography color="text.secondary" sx={{ mb: 2 }}>
         Explora las funciones de PostgreSQL, introduce sus parámetros y consulta el resultado.
       </Typography>

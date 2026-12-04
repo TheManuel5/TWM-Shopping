@@ -1,32 +1,33 @@
 # Mapa de compatibilidad: base entregada y proyecto actual
 
-Documento de trabajo para adaptar el backend sin cambiar los cuatro TXT originales. Las definiciones completas siguen en sus SQL fuente.
+Inventario y estado de adaptación entre los cuatro TXT entregados y el modelo esperado por la app. Las definiciones originales se conservan; las extensiones están en `database/migrations/`.
 
 ## Resumen
 
 - Entrega: 38 tablas y 183 funciones en `funciones.txt`.
 - Proyecto actual: 41 tablas y 291 funciones en `database/funciones.sql`.
 - La entrega define funciones CRUD por tabla; el backend actual tiene un resolvedor que admite firmas JSONB antiguas y parámetros tipados de la entrega.
-- Las funciones INSERT del proyecto actual reciben `p_datos JSONB`; las entregadas reciben un parámetro por columna. `RelationalStore.Insert` ya reconoce ambas firmas y llama a `fn_crud_insert_<tabla>`; los campos incompatibles aún requieren el mapeo del paso 5 del TODO.
+- Las funciones CRUD entregadas reciben parámetros por columna. El backend resuelve estas firmas y las variantes JSONB de la app; las escrituras a tablas `public` se enrutan por funciones.
 - `triggers.txt` asocia 25 funciones trigger; se ejercitan mediante su operación de tabla.
+- Las migraciones 004 y 007 añaden tablas/vistas de compatibilidad y sincronizan relaciones app con tablas originales mediante funciones CRUD. La carga inicial de estado respondió correctamente en la base limpia; los flujos completos todavía requieren validación manual.
 
 ## Diferencias de modelo que afectan la integración
 
 | Tema | Entrega | Proyecto actual / adaptación |
 |---|---|---|
-| Compras | `ComprarP` y `ComprarS` | `Comprar` y `Contratar`; mapear relaciones y vendedor/cliente |
-| Favoritos | `Desear` | `DesearP` y `DesearS`; acordar equivalencia para servicios |
-| Categoría | `Categoria` | `Categoría` (con tilde en el esquema actual) |
-| Dirección | PK `CPostal`; contacto de empresa/emprendedor en la fila | El backend usa `id`, `cliente_id` y tablas de relación |
-| Envío | `Direccion_id` y `FechaLlegada` obligatorias | El backend espera propietario, estado y dirección distintos |
-| Venta | No guarda `Cliente_id` ni `Emprendedor_id` en la fila | Los usa el backend en checkout e historial |
-| Medio de pago | No guarda dueño ni código de transferencia | El checkout actual los envía |
-| Producto/servicio | Menos campos de estado/edad y distinto tipo de descripción/precio | El backend usa JSONB y campos adicionales |
-| Cotizaciones | No hay tabla `Cotizacion` | El backend y el checkout la requieren |
-| Credenciales | `Passwd CHAR(32)` validado como hexadecimal | El backend guarda BCrypt; requiere migración y transición de hashes |
-| Cliente | `fn_crud_update_cliente` exige todos los campos y no cambia RUN | Función parcial añadida en migración 001; RUN inmutable |
+| Compras | `ComprarP` y `ComprarS` | Migración 004 añade `Comprar`/`Contratar`; 007 refleja relaciones en las tablas entregadas |
+| Favoritos | `Desear` | Migración 004 añade `DesearP`/`DesearS`; 007 refleja favoritos de producto |
+| Categoría | `Categoria` | Vista `Categoría` en migración 004 |
+| Dirección | PK `CPostal`; contacto de empresa/emprendedor en la fila | Migración 004 añade `id`/`cliente_id`; se conserva la relación original `Registrar` |
+| Envío | `Direccion_id` y `FechaLlegada` obligatorias | Columnas de app añadidas por migración 004; verificar ciclo de checkout completo |
+| Venta | No guarda `Cliente_id` ni `Emprendedor_id` en la fila | Vista de líneas permite derivar comprador/vendedor; `Venta` se mantiene inmutable |
+| Medio de pago | No guarda dueño ni código de transferencia | Extensiones de app añadidas por migración 004; falta verificar el flujo completo |
+| Producto/servicio | Menos campos de estado/edad y descripción TEXT | Columnas de app JSONB/estado añadidas por migraciones 004 y 006 |
+| Cotizaciones | No hay tabla `Cotizacion` | Tabla y CRUD de app añadidos en migración 002 |
+| Credenciales | `Passwd CHAR(32)` validado como hexadecimal | Migraciones 003/005 admiten BCrypt y transición de hashes legacy |
+| Cliente | `fn_crud_update_cliente` exige todos los campos y no cambia RUN | Migración 001 añade función parcial; se actualizan solo campos enviados y RUN sigue inmutable |
 
-Las migraciones aplicadas en la base aislada están en `database/migrations/`: 001 agrega la función parcial de Cliente; 002 agrega `shopping_ui`, cotizaciones y `fn_crud_select`; 003 permite BCrypt y conserva hashes legacy. El RUT `20.000.001-3` tiene permiso Admin en esa base local.
+Las migraciones 001–007 se aplicaron a las dos bases locales aisladas. 001 implementa actualización parcial de Cliente; 002 añade `shopping_ui` y cotizaciones; 003/005 adaptan credenciales; 004 añade compatibilidad y CRUD JSONB; 006 completa defaults y descripciones; 007 sincroniza relaciones. El RUT `20.000.001-3` tiene Admin solo en la base local de prueba. La antigua base no se eliminó.
 
 ## Tablas y columnas de la entrega
 
@@ -121,6 +122,8 @@ Las migraciones aplicadas en la base aislada están en `database/migrations/`: 0
 
 - Catálogo de funciones: `Entrega_Informe_y_4_TXT_20261203/funciones.txt`.
 - Funciones de trigger: `tg_calificacion_validar`, `tg_caracteristicas_validar`, `tg_categoria_validar`, `tg_cliente_pendiente`, `tg_cliente_validar`, `tg_comuna_validar`, `tg_corregir_rut`, `tg_correo_validar`, `tg_devolucion_validar`, `tg_direccion_validar`, `tg_emprendedor_validar`, `tg_envio_validar`, `tg_mediopago_validar`, `tg_oferta_unica`, `tg_oferta_validar`, `tg_ofertarp_validar`, `tg_ofertars_validar`, `tg_ofrecerp_validar`, `tg_ofrecers_validar`, `tg_poseer_validar`, `tg_provincia_validar`, `tg_region_validar`, `tg_servicio_validar`, `tg_venta_inmutable`, `tg_venta_validar`.
-- Ejecutar CRUD de demostración en una base de trabajo aislada.
-- La instancia PostgreSQL 18.7 aislada está activa en `127.0.0.1:55438`; los cuatro scripts originales se cargaron y contrastaron. Las migraciones 001 y 002 están aplicadas allí con registro de versión y checksum.
-- La API aún no es compatible en conjunto con la entrega: el arranque y la autenticación Admin funcionan, y `/admin/funciones-sql` evita cargar el estado completo. `/state` y las operaciones de catálogo, compras, devoluciones, mensajes y reportes siguen usando consultas del modelo actual, incluidas vistas y columnas que no están en la entrega. El paso 5 del TODO debe completar esas equivalencias antes de usar el resto de la tienda.
+- CRUD de demostración en una base aislada: ejecutado para actualización parcial y escrituras representativas con `ROLLBACK`; queda comprobar las tablas y flujos restantes.
+- La instancia PostgreSQL 18.7 está en `127.0.0.1:55438`; se cargaron los cuatro TXT en una base nueva. Migraciones 001–007 registradas con versión y checksum en las bases locales de prueba.
+- `GET /api/state` respondió 200 sobre la base nueva y el endpoint Admin respondió 401 sin sesión. El acceso Admin autenticado y los flujos completos de catálogo, compras, devoluciones, mensajes, reportes y cotizaciones siguen pendientes de validación manual.
+- El backend conserva `Venta` inmutable y registra cambios de estado en `shopping_ui.order_events`. Productos sin variante/precio de vendedor no se muestran, para evitar inventar un precio. El tipo `Telefono` entero limita los formatos que admite la entrega.
+- Sigue pendiente la comparación exhaustiva de restricciones, índices, defaults y todas las firmas/triggers; consultar el paso 2 de `TODO.md`.

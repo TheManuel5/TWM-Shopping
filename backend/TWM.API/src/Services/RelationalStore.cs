@@ -114,7 +114,12 @@ public sealed partial class RelationalStore
         );
         var emails = await Table("correo");
         var phones = await Table("telefono");
-        var addresses = await Table("direccion");
+        var addresses = await Query(
+            c,
+            tx,
+            "SELECT (to_jsonb(d)||jsonb_build_object('cliente_id',coalesce(d.cliente_id,(SELECT r.cliente_id FROM public.registrar r WHERE r.direccion_id=d.cpostal ORDER BY r.cliente_id LIMIT 1))))::text FROM public.direccion d",
+            ct
+        );
         var communes = await Table("comuna");
         var provinces = await Table("provincia");
         var regions = await Table("region");
@@ -148,8 +153,8 @@ public sealed partial class RelationalStore
         JsonObject Address(JsonNode row)
         {
             var co = communeMap.GetValueOrDefault(Text(row, "comuna_id"));
-            var pr = provinceMap.GetValueOrDefault(Text(co, "id_provincia"));
-            var re = regionMap.GetValueOrDefault(Text(pr, "id_region"));
+            var pr = provinceMap.GetValueOrDefault(Text(co, "provincia_id"));
+            var re = regionMap.GetValueOrDefault(Text(pr, "region_id"));
             return new()
             {
                 ["id"] = row["id"]!.DeepClone(),
@@ -191,7 +196,7 @@ public sealed partial class RelationalStore
         var offeringP = await Query(
             c,
             tx,
-            "SELECT (to_jsonb(o)||jsonb_build_object('vigente',CURRENT_DATE BETWEEN fechainicio AND COALESCE(fechafin,'infinity'::date),'actual',fn_precio_producto(producto_id,emprendedor_id,caracteristicas_id)))::text FROM public.ofrecerp o",
+            "SELECT (to_jsonb(o)||jsonb_build_object('vigente',CURRENT_DATE BETWEEN fechainicio AND COALESCE(fechafin,'infinity'::date),'actual',fn_precio_producto(producto_id,emprendedor_id,caracteristicas_id)))::text FROM public.ofrecerp o WHERE caracteristicas_id IS NOT NULL AND precio IS NOT NULL",
             ct
         );
         var offeringS = await Query(
@@ -272,7 +277,7 @@ public sealed partial class RelationalStore
         foreach (var o in offeringS)
         {
             var p = services[Text(o, "servicio_id")]!;
-            var description = p["descripcion"] ?? new JsonObject();
+            var description = p["descripción"] ?? new JsonObject();
             catalog.Add(
                 new JsonObject
                 {
@@ -603,8 +608,11 @@ public sealed partial class RelationalStore
         )
         {
             var id = Id(sale);
-            var shipment = shipping.GetValueOrDefault(Text(sale, "despacho"));
-            var client = clientMap.GetValueOrDefault(Text(sale, "cliente_id"));
+            var orderLines = lines.GetValueOrDefault(id, []);
+            var buyerRut = Text(sale, "cliente_id", Text(orderLines.FirstOrDefault(), "cliente_id"));
+            var sellerRut = Text(sale, "emprendedor_id", Text(orderLines.FirstOrDefault(), "emprendedor_id"));
+            var shipment = shipping.GetValueOrDefault(Text(sale, "envio_id"));
+            var client = clientMap.GetValueOrDefault(buyerRut);
             var payment = paidMap.GetValueOrDefault(id);
             var address = addressMap.GetValueOrDefault(Text(shipment, "direccion_id"));
             orders.Add(
@@ -614,24 +622,30 @@ public sealed partial class RelationalStore
                     ["dbId"] = Number(sale, "id"),
                     ["createdAt"] = Text(sale, "fecha"),
                     ["date"] = DateTime.Parse(Text(sale, "fecha")).ToString("dd-MM-yyyy"),
-                    ["customerRut"] = Text(sale, "cliente_id"),
+                    ["customerRut"] = buyerRut,
                     ["customer"] = Name(client),
-                    ["sellerRut"] = Text(sale, "emprendedor_id"),
-                    ["store"] = Store(Text(sale, "emprendedor_id")),
+                    ["sellerRut"] = sellerRut,
+                    ["store"] = Store(sellerRut),
                     ["email"] = Text(
-                        emailClients.GetValueOrDefault(Text(sale, "cliente_id")),
+                        emailClients.GetValueOrDefault(buyerRut),
                         "correo"
                     ),
                     ["phone"] = Text(
-                        phoneClients.GetValueOrDefault(Text(sale, "cliente_id")),
+                        phoneClients.GetValueOrDefault(buyerRut),
                         "telefono"
                     ),
                     ["address"] =
                         address == null
                             ? "Retiro en tienda"
                             : Text(address, "calle") + " " + Text(address, "numero"),
-                    ["status"] = UiStatus(Text(sale, "estado")),
-                    ["dbStatus"] = Text(sale, "estado"),
+                    ["status"] = UiStatus(
+                        Text(eventMap.GetValueOrDefault(id)?.LastOrDefault(), "status", Text(sale, "estado"))
+                    ),
+                    ["dbStatus"] = Text(
+                        eventMap.GetValueOrDefault(id)?.LastOrDefault(),
+                        "status",
+                        Text(sale, "estado")
+                    ),
                     ["total"] = Number(sale, "total"),
                     ["net"] = Number(sale, "totalneto"),
                     ["iva"] = Number(sale, "montoiva"),
@@ -641,9 +655,7 @@ public sealed partial class RelationalStore
                     ["payment"] = Text(payment, "tipo"),
                     ["cardLast4"] = Text(payment, "digitos"),
                     ["transferCode"] = Text(payment, "codigotransferencia"),
-                    ["products"] = new JsonArray(
-                        lines.GetValueOrDefault(id, []).Select(l => (JsonNode?)Line(l!)).ToArray()
-                    ),
+                    ["products"] = new JsonArray(orderLines.Select(l => (JsonNode?)Line(l!)).ToArray()),
                     ["dispatch"] =
                         shipment == null
                             ? null

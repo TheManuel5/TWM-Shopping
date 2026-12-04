@@ -1,3 +1,5 @@
+-- TWM Shopping: despues de cargar este archivo, aplicar database/migrations/001..007.
+-- El orden de carga esta documentado en create_tables.txt.
 -- Ejecutar después de funciones.txt.
 
 CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Region

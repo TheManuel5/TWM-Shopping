@@ -61,13 +61,13 @@ export default function AppLayout() {
         <Outlet />
       </Box>
       {showFunctionsShortcut && (
-        <Tooltip title="Funciones SQL" placement="left">
+        <Tooltip title="Funciones Olga" placement="left">
           <Fab
             component={RouterLink}
             to="/admin/funciones-sql"
             color="primary"
             size="medium"
-            aria-label="Abrir Funciones SQL"
+            aria-label="Abrir Funciones Olga"
             sx={{
               position: 'fixed',
               right: { xs: 16, sm: 28 },
