@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using System.Globalization;
+using System.Text;
 using Npgsql;
 using static TWM.API.Services.StateService;
 
@@ -6,6 +8,457 @@ namespace TWM.API.Services;
 
 public sealed partial class RelationalStore
 {
+    static readonly HashSet<string> InsertArgumentTypes =
+    [
+        "integer", "smallint", "bigint", "text", "character varying", "character",
+        "date", "timestamp without time zone", "timestamp with time zone", "interval",
+        "numeric", "boolean", "json", "jsonb", "integer[]", "smallint[]", "bigint[]",
+        "text[]", "character varying[]", "boolean[]", "numeric[]",
+    ];
+
+    static string CrudFunctionStem(string table)
+    {
+        var decomposed = table.Normalize(NormalizationForm.FormD);
+        var plain = new string(
+            decomposed
+                .Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
+                .ToArray()
+        ).ToLowerInvariant();
+        if (!System.Text.RegularExpressions.Regex.IsMatch(plain, "^[a-z0-9_]+$"))
+            throw new ArgumentException("Nombre de tabla no válido.");
+        return plain;
+    }
+
+    static string[] CrudFunctionNames(string table, string action)
+    {
+        var stem = CrudFunctionStem(table);
+        var aliases = table.ToLowerInvariant() switch
+        {
+            "pregunta" => new[] { "preguntas" },
+            "mensajeria" => new[] { "mesajeria" },
+            _ => [],
+        };
+        return new[] { stem }.Concat(aliases).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(name => $"fn_crud_{action}_{name}").ToArray();
+    }
+
+    static string QuoteIdentifier(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
+
+    static string CastArgument(string parameterName, string type) =>
+        type.EndsWith("[]", StringComparison.Ordinal)
+            ? $"ARRAY(SELECT jsonb_array_elements_text(CAST(@{parameterName} AS jsonb)))::{type}"
+            : $"CAST(@{parameterName} AS {type})";
+
+    static async Task<JsonNode> CrudFunctionMetadata(
+        NpgsqlConnection c,
+        NpgsqlTransaction tx,
+        string table,
+        string action,
+        CancellationToken ct
+    )
+    {
+        var functions = await Query(
+            c,
+            tx,
+            """
+            SELECT jsonb_build_object(
+                'name',p.proname,
+                'resultTable',coalesce(target.relname,''),
+                'parameters',(
+                    SELECT coalesce(jsonb_agg(jsonb_build_object(
+                        'name',coalesce(p.proargnames[a.n],'parametro_'||a.n),
+                        'type',format_type(a.t,NULL),
+                        'optional',a.n>p.pronargs-p.pronargdefaults
+                    ) ORDER BY a.n),'[]'::jsonb)
+                    FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY a(t,n)
+                )
+            )::text
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid=p.pronamespace
+            LEFT JOIN pg_type result_type ON result_type.oid=p.prorettype
+            LEFT JOIN pg_class target ON target.oid=result_type.typrelid
+            WHERE n.nspname='public' AND p.prokind='f'
+              AND p.proname=ANY(@functions::text[])
+            ORDER BY array_position(@functions::text[],p.proname),
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY AS arg(t,n)
+                    WHERE coalesce(p.proargnames[arg.n],'')='p_passwd' AND format_type(arg.t,NULL)='text'
+                ) THEN 0 ELSE 1 END,p.oid
+            LIMIT 1
+            """,
+            ct,
+            ("functions", CrudFunctionNames(table, action))
+        );
+        return functions.FirstOrDefault()
+            ?? throw new InvalidOperationException(
+                $"La base de datos no contiene una función CRUD {action} para {table}."
+            );
+    }
+
+    /// <summary>Invoca fn_crud_insert_<tabla>, admitiendo tanto las firmas JSONB del esquema actual como las firmas por columnas de la entrega.</summary>
+    public static async Task Insert(
+        NpgsqlConnection c,
+        NpgsqlTransaction tx,
+        string table,
+        JsonObject fields,
+        CancellationToken ct
+    )
+    {
+        var functionNames = CrudFunctionNames(table, "insert");
+        var functions = await Query(
+            c,
+            tx,
+            """
+            SELECT jsonb_build_object(
+                'name',p.proname,
+                'parameters',(
+                    SELECT coalesce(jsonb_agg(jsonb_build_object(
+                        'name',coalesce(p.proargnames[a.n],'parametro_'||a.n),
+                        'type',format_type(a.t,NULL),
+                        'optional',a.n>p.pronargs-p.pronargdefaults
+                    ) ORDER BY a.n),'[]'::jsonb)
+                    FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY a(t,n)
+                )
+            )::text
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid=p.pronamespace
+            WHERE n.nspname='public' AND p.prokind='f' AND p.proname=ANY(@functions::text[])
+            ORDER BY array_position(@functions::text[],p.proname),
+                CASE WHEN EXISTS (
+                    SELECT 1 FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY AS arg(t,n)
+                    WHERE coalesce(p.proargnames[arg.n],'')='p_passwd' AND format_type(arg.t,NULL)='text'
+                ) THEN 0 ELSE 1 END,p.oid
+            LIMIT 1
+            """,
+            ct,
+            ("functions", functionNames)
+        );
+        var functionName = functions.FirstOrDefault() is JsonNode functionNode
+            ? Text(functionNode, "name")
+            : "";
+        var function = functions.FirstOrDefault()
+            ?? throw new InvalidOperationException(
+                $"La base de datos no contiene public.{functionNames[0]}."
+            );
+        var parameters = Rows(function["parameters"]);
+        var quotedFunction = "public.\"" + functionName + "\"";
+
+        // La base actual expone wrappers JSONB; la entrega contiene una función por tabla
+        // con un parámetro tipado por columna. Este adaptador soporta ambos contratos.
+        if (
+            parameters.Count == 1
+            && Text(parameters[0], "name").Equals("p_datos", StringComparison.OrdinalIgnoreCase)
+            && Text(parameters[0], "type") == "jsonb"
+        )
+        {
+            await Exec(
+                c,
+                tx,
+                $"SELECT {quotedFunction}(@data::jsonb)",
+                ct,
+                ("data", fields.ToJsonString())
+            );
+            return;
+        }
+
+        var calls = new List<string>();
+        var values = new List<(string, object)>();
+        var mappedFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < parameters.Count; index++)
+        {
+            var parameter = parameters[index];
+            var name = Text(parameter, "name");
+            var type = Text(parameter, "type");
+            if (!name.StartsWith("p_", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Firma inesperada en public.{functionName}.");
+            if (!InsertArgumentTypes.Contains(type))
+                throw new InvalidOperationException(
+                    $"El tipo {type} de public.{functionName} aún no está adaptado."
+                );
+
+            var fieldName = name[2..];
+            var pair = fields.FirstOrDefault(item =>
+                item.Key.Equals(fieldName, StringComparison.OrdinalIgnoreCase)
+            );
+            if (pair.Key == null && table.Equals("direccion", StringComparison.OrdinalIgnoreCase) && fieldName == "cpostal")
+            {
+                pair = fields.FirstOrDefault(item =>
+                    item.Key.Equals("codpostal", StringComparison.OrdinalIgnoreCase)
+                );
+                if (pair.Key == null)
+                    pair = fields.FirstOrDefault(item =>
+                        item.Key.Equals("id", StringComparison.OrdinalIgnoreCase)
+                    );
+                // La entrega usa CPostal como clave y enlaza al cliente desde Registrar;
+                // el modelo actual usa id/codpostal y cliente_id directamente en Dirección.
+                foreach (var consumed in new[] { "id", "codpostal", "cliente_id" })
+                    if (fields.ContainsKey(consumed))
+                        mappedFields.Add(consumed);
+            }
+            var value = pair.Value;
+            if (pair.Key != null)
+                mappedFields.Add(pair.Key);
+
+            var parameterName = "arg" + index;
+            var expression = type.EndsWith("[]", StringComparison.Ordinal)
+                ? $"ARRAY(SELECT jsonb_array_elements_text(CAST(@{parameterName} AS jsonb)))::{type}"
+                : $"CAST(@{parameterName} AS {type})";
+            calls.Add(expression);
+            values.Add((parameterName, DatabaseValue(value)));
+        }
+
+        var unmapped = fields.Select(item => item.Key).Where(key => !mappedFields.Contains(key)).ToArray();
+        if (unmapped.Length > 0)
+            throw new ArgumentException(
+                "La función de inserción no admite estos campos: " + string.Join(", ", unmapped)
+            );
+
+        await Exec(
+            c,
+            tx,
+            $"SELECT {quotedFunction}({string.Join(',', calls)})",
+            ct,
+            values.ToArray()
+        );
+    }
+
+    static bool TryGetInsensitive(JsonObject? source, string name, out JsonNode? value)
+    {
+        foreach (var pair in source ?? new JsonObject())
+        {
+            if (pair.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                value = pair.Value;
+                return true;
+            }
+        }
+        value = null;
+        return false;
+    }
+
+    static string[] FieldAliases(string table, string column) =>
+        table.Equals("direccion", StringComparison.OrdinalIgnoreCase)
+        && column.Equals("cpostal", StringComparison.OrdinalIgnoreCase)
+            ? ["cpostal", "codpostal", "id"]
+            : [column];
+
+    public static async Task Update(
+        NpgsqlConnection c,
+        NpgsqlTransaction tx,
+        string table,
+        JsonObject key,
+        JsonObject fields,
+        CancellationToken ct
+    )
+    {
+        var metadata = await CrudFunctionMetadata(c, tx, table, "update", ct);
+        var functionName = Text(metadata, "name");
+        var parameters = Rows(metadata["parameters"]);
+        if (
+            parameters.Count == 2
+            && Text(parameters[0], "name").Equals("p_clave", StringComparison.OrdinalIgnoreCase)
+            && Text(parameters[0], "type") == "jsonb"
+            && Text(parameters[1], "name").Equals("p_cambios", StringComparison.OrdinalIgnoreCase)
+            && Text(parameters[1], "type") == "jsonb"
+        )
+        {
+            await Exec(
+                c,
+                tx,
+                $"SELECT public.{QuoteIdentifier(functionName)}(@key::jsonb,@fields::jsonb)",
+                ct,
+                ("key", key.ToJsonString()),
+                ("fields", fields.ToJsonString())
+            );
+            return;
+        }
+
+        var keyArguments = parameters
+            .Where(parameter => Text(parameter, "name").StartsWith("p_clave_", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var targetTable = Text(metadata, "resultTable");
+        if (keyArguments.Count == 0 || targetTable == "")
+            throw new InvalidOperationException($"La firma de public.{functionName} no es compatible.");
+
+        var resolvedKeys = new List<(string Column, string Type, JsonNode? Value)>();
+        foreach (var parameter in keyArguments)
+        {
+            var column = Text(parameter, "name")["p_clave_".Length..];
+            var keyFound = false;
+            JsonNode? keyValue = null;
+            foreach (var alias in FieldAliases(table, column))
+            {
+                if (TryGetInsensitive(key, alias, out keyValue))
+                {
+                    keyFound = true;
+                    break;
+                }
+            }
+            if (!keyFound)
+                throw new ArgumentException($"Indica {column} en la clave para actualizar {table}.");
+            resolvedKeys.Add((column, Text(parameter, "type"), keyValue));
+        }
+
+        var where = string.Join(
+            " AND ",
+            resolvedKeys.Select((item, index) =>
+                $"t.{QuoteIdentifier(item.Column)}=CAST(@key{index} AS {item.Type})"
+            )
+        );
+        var keyValues = resolvedKeys
+            .Select((item, index) => ("key" + index, DatabaseValue(item.Value)))
+            .ToArray();
+        var current = await Query(
+            c,
+            tx,
+            $"SELECT to_jsonb(t)::text FROM public.{QuoteIdentifier(targetTable)} t WHERE {where} FOR UPDATE",
+            ct,
+            keyValues
+        );
+        var original = current.FirstOrDefault()?.AsObject()
+            ?? throw new ArgumentException($"No existe una fila de {table} con esa clave.");
+        var merged = new JsonObject();
+        foreach (var pair in original)
+            merged[pair.Key] = pair.Value?.DeepClone();
+
+        foreach (var pair in fields)
+        {
+            var isEmptyString = pair.Value is JsonValue && pair.Value.ToString() == "";
+            if (pair.Value == null || isEmptyString)
+                continue;
+            merged[pair.Key] = pair.Value.DeepClone();
+        }
+
+        var calls = new List<string>();
+        var values = new List<(string, object)>();
+        var mappedFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var mappedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < parameters.Count; index++)
+        {
+            var parameter = parameters[index];
+            var name = Text(parameter, "name");
+            var type = Text(parameter, "type");
+            if (!InsertArgumentTypes.Contains(type))
+                throw new InvalidOperationException($"El tipo {type} de public.{functionName} aún no está adaptado.");
+
+            JsonNode? value;
+            if (name.StartsWith("p_clave_", StringComparison.OrdinalIgnoreCase))
+            {
+                var column = name["p_clave_".Length..];
+                var match = resolvedKeys.First(item => item.Column.Equals(column, StringComparison.OrdinalIgnoreCase));
+                value = match.Value;
+                mappedKeys.Add(column);
+            }
+            else if (name.StartsWith("p_", StringComparison.OrdinalIgnoreCase))
+            {
+                var column = name[2..];
+                if (!TryGetInsensitive(merged, column, out value))
+                {
+                    if (table.Equals("direccion", StringComparison.OrdinalIgnoreCase) && column == "emprendedor_id")
+                        value = null;
+                    else
+                        throw new InvalidOperationException($"No se pudo resolver {column} en public.{functionName}.");
+                }
+                foreach (var alias in FieldAliases(table, column))
+                    if (TryGetInsensitive(fields, alias, out _))
+                        mappedFields.Add(alias);
+            }
+            else
+                throw new InvalidOperationException($"Firma inesperada en public.{functionName}.");
+
+            var parameterName = "arg" + index;
+            calls.Add(CastArgument(parameterName, type));
+            values.Add((parameterName, DatabaseValue(value)));
+        }
+
+        foreach (var resolvedKey in resolvedKeys)
+            foreach (var alias in FieldAliases(table, resolvedKey.Column))
+                if (TryGetInsensitive(fields, alias, out _))
+                    mappedFields.Add(alias);
+        if (table.Equals("direccion", StringComparison.OrdinalIgnoreCase) && TryGetInsensitive(fields, "cliente_id", out _))
+            mappedFields.Add("cliente_id");
+
+        var unmapped = fields.Select(pair => pair.Key)
+            .Where(name => !mappedFields.Contains(name) && !mappedKeys.Contains(name))
+            .ToArray();
+        if (unmapped.Length > 0)
+            throw new ArgumentException("La función de actualización no admite estos campos: " + string.Join(", ", unmapped));
+
+        await Exec(
+            c,
+            tx,
+            $"SELECT public.{QuoteIdentifier(functionName)}({string.Join(',', calls)})",
+            ct,
+            values.ToArray()
+        );
+    }
+
+    public static async Task Delete(
+        NpgsqlConnection c,
+        NpgsqlTransaction tx,
+        string table,
+        JsonObject key,
+        CancellationToken ct
+    )
+    {
+        var metadata = await CrudFunctionMetadata(c, tx, table, "delete", ct);
+        var functionName = Text(metadata, "name");
+        var parameters = Rows(metadata["parameters"]);
+        if (parameters.Count == 1 && Text(parameters[0], "name").Equals("p_clave", StringComparison.OrdinalIgnoreCase)
+            && Text(parameters[0], "type") == "jsonb")
+        {
+            await Exec(
+                c,
+                tx,
+                $"SELECT public.{QuoteIdentifier(functionName)}(@key::jsonb)",
+                ct,
+                ("key", key.ToJsonString())
+            );
+            return;
+        }
+
+        var calls = new List<string>();
+        var values = new List<(string, object)>();
+        for (var index = 0; index < parameters.Count; index++)
+        {
+            var parameter = parameters[index];
+            var name = Text(parameter, "name");
+            if (!name.StartsWith("p_clave_", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Firma inesperada en public.{functionName}.");
+            var column = name["p_clave_".Length..];
+            if (!InsertArgumentTypes.Contains(Text(parameter, "type")))
+                throw new InvalidOperationException($"El tipo de clave {Text(parameter, "type")} aún no está adaptado.");
+            JsonNode? value = null;
+            var found = false;
+            foreach (var alias in FieldAliases(table, column))
+                if (TryGetInsensitive(key, alias, out value))
+                {
+                    found = true;
+                    break;
+                }
+            if (!found)
+                throw new ArgumentException($"Indica {column} en la clave para borrar {table}.");
+            var parameterName = "key" + index;
+            calls.Add(CastArgument(parameterName, Text(parameter, "type")));
+            values.Add((parameterName, DatabaseValue(value)));
+        }
+
+        await Exec(
+            c,
+            tx,
+            $"SELECT public.{QuoteIdentifier(functionName)}({string.Join(',', calls)})",
+            ct,
+            values.ToArray()
+        );
+    }
+
+    static object DatabaseValue(JsonNode? value) => value switch
+    {
+        null => DBNull.Value,
+        JsonObject or JsonArray => value.ToJsonString(),
+        _ => value.ToString(),
+    };
+
     static async Task Crud(
         NpgsqlConnection c,
         NpgsqlTransaction tx,
@@ -16,19 +469,35 @@ public sealed partial class RelationalStore
         CancellationToken ct
     )
     {
-        var sql =
-            action == "insert" ? "SELECT public.fn_crud_insert(@table,@fields::jsonb)"
-            : action == "update" ? "SELECT public.fn_crud_update(@table,@key::jsonb,@fields::jsonb)"
-            : "SELECT public.fn_crud_delete(@table,@key::jsonb)";
-        await Exec(
-            c,
-            tx,
-            sql,
-            ct,
-            ("table", table),
-            ("fields", fields.ToJsonString()),
-            ("key", key?.ToJsonString() ?? "{}")
-        );
+        if (action == "insert")
+        {
+            await Insert(c, tx, table, fields, ct);
+            return;
+        }
+
+        if (action == "update" && table.Equals("cliente", StringComparison.OrdinalIgnoreCase))
+        {
+            var run = Text(key, "run");
+            if (run == "")
+                throw new ArgumentException("Indica el RUN del cliente que quieres actualizar.");
+            if (fields.ContainsKey("run") || fields.ContainsKey("RUN"))
+                throw new ArgumentException("El RUN del cliente es inmutable.");
+
+            await Exec(
+                c,
+                tx,
+                "SELECT public.fn_crud_update_cliente_parcial(@run::varchar(10),@fields::jsonb)",
+                ct,
+                ("run", run),
+                ("fields", fields.ToJsonString())
+            );
+            return;
+        }
+
+        if (action == "update")
+            await Update(c, tx, table, key ?? new JsonObject(), fields, ct);
+        else
+            await Delete(c, tx, table, key ?? new JsonObject(), ct);
     }
 
     public async Task Write(
@@ -954,19 +1423,13 @@ public sealed partial class RelationalStore
                             ""
                         )
                         : item!.ToString();
-                var affected = await Exec(
+                await Insert(
                     c,
                     tx,
-                    $"INSERT INTO public.{table}({field},{column}) VALUES(@value,@rut) ON CONFLICT({field}) DO UPDATE SET cliente_id=@client,emprendedor_id=@seller,empresa_id=@company WHERE coalesce({table}.cliente_id,{table}.emprendedor_id,{table}.empresa_id)=@rut",
-                    ct,
-                    ("value", value),
-                    ("rut", rut),
-                    ("client", column == "cliente_id" ? (object)rut : DBNull.Value),
-                    ("seller", column == "emprendedor_id" ? (object)rut : DBNull.Value),
-                    ("company", column == "empresa_id" ? (object)rut : DBNull.Value)
+                    table,
+                    new JsonObject { [field] = value, [column] = rut },
+                    ct
                 );
-                if (affected == 0)
-                    throw new ArgumentException("El contacto pertenece a otra cuenta.");
             }
         }
     }
@@ -1086,13 +1549,12 @@ public sealed partial class RelationalStore
                 ct
             );
             if (buyer)
-                await Exec(
+                await Insert(
                     c,
                     tx,
-                    "INSERT INTO public.registrar(cliente_id,direccion_id) VALUES(@rut,@id) ON CONFLICT DO NOTHING",
-                    ct,
-                    ("rut", rut),
-                    ("id", addressId)
+                    "registrar",
+                    new JsonObject { ["cliente_id"] = rut, ["direccion_id"] = addressId },
+                    ct
                 );
         }
         await Exec(

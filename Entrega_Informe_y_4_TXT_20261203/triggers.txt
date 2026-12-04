@@ -1,0 +1,73 @@
+-- Ejecutar después de funciones.txt.
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Region
+FOR EACH ROW EXECUTE FUNCTION tg_region_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Provincia
+FOR EACH ROW EXECUTE FUNCTION tg_provincia_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Comuna
+FOR EACH ROW EXECUTE FUNCTION tg_comuna_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Cliente
+FOR EACH ROW EXECUTE FUNCTION tg_cliente_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Emprendedor
+FOR EACH ROW EXECUTE FUNCTION tg_emprendedor_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Direccion
+FOR EACH ROW EXECUTE FUNCTION tg_direccion_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Envio
+FOR EACH ROW EXECUTE FUNCTION tg_envio_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Venta
+FOR EACH ROW EXECUTE FUNCTION tg_venta_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON MedioPago
+FOR EACH ROW EXECUTE FUNCTION tg_mediopago_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Oferta
+FOR EACH ROW EXECUTE FUNCTION tg_oferta_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Servicio
+FOR EACH ROW EXECUTE FUNCTION tg_servicio_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Poseer
+FOR EACH ROW EXECUTE FUNCTION tg_poseer_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Caracteristicas
+FOR EACH ROW EXECUTE FUNCTION tg_caracteristicas_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Calificacion
+FOR EACH ROW EXECUTE FUNCTION tg_calificacion_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Devolucion
+FOR EACH ROW EXECUTE FUNCTION tg_devolucion_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Correo
+FOR EACH ROW EXECUTE FUNCTION tg_correo_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON OfrecerP
+FOR EACH ROW EXECUTE FUNCTION tg_ofrecerp_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON OfrecerS
+FOR EACH ROW EXECUTE FUNCTION tg_ofrecers_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON OfertarP
+FOR EACH ROW EXECUTE FUNCTION tg_ofertarp_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON OfertarS
+FOR EACH ROW EXECUTE FUNCTION tg_ofertars_validar();
+
+CREATE TRIGGER trg_validar BEFORE INSERT OR UPDATE ON Categoria FOR EACH ROW EXECUTE FUNCTION tg_categoria_validar();
+
+CREATE TRIGGER oferta_unica_p BEFORE INSERT OR UPDATE ON OfertarP FOR EACH ROW EXECUTE FUNCTION tg_oferta_unica();
+CREATE TRIGGER oferta_unica_s BEFORE INSERT OR UPDATE ON OfertarS FOR EACH ROW EXECUTE FUNCTION tg_oferta_unica();
+
+CREATE TRIGGER aa_corregir_run_cliente BEFORE INSERT OR UPDATE ON Cliente FOR EACH ROW EXECUTE FUNCTION tg_corregir_rut();
+CREATE TRIGGER aa_corregir_run_emprendedor BEFORE INSERT OR UPDATE ON Emprendedor FOR EACH ROW EXECUTE FUNCTION tg_corregir_rut();
+
+CREATE TRIGGER aa_venta_inmutable BEFORE UPDATE OR DELETE ON Venta FOR EACH ROW EXECUTE FUNCTION tg_venta_inmutable();
+
+CREATE TRIGGER cliente_pendiente BEFORE DELETE ON Cliente FOR EACH ROW EXECUTE FUNCTION tg_cliente_pendiente();

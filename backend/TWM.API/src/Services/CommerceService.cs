@@ -335,33 +335,44 @@ public sealed class CommerceService(DatabaseService database, StateService state
         )
         {
             shippingId = await RelationalStore.Next(c, tx, "envio", "seguimiento", ct);
-            await RelationalStore.Exec(
+            var shipping = new JsonObject
+            {
+                ["seguimiento"] = shippingId.Value,
+                ["cliente_id"] = rut,
+                ["direccion_id"] = plan.AddressId!.Value,
+                ["empresa"] = "Por asignar",
+            };
+            if (plan.FixedShipping)
+                shipping["valor"] = Number(plan.Totals, "shipping");
+            else
+            {
+                shipping["peso"] = plan.Weight;
+                shipping["altura"] = plan.Height;
+                shipping["ancho"] = plan.Width;
+                shipping["fondo"] = plan.Depth;
+            }
+            await RelationalStore.Insert(
                 c,
                 tx,
-                plan.FixedShipping
-                    ? "INSERT INTO public.envio(seguimiento,cliente_id,direccion_id,empresa,valor) VALUES(@id,@rut,@address,'Por asignar',@fee)"
-                    : "INSERT INTO public.envio(seguimiento,cliente_id,direccion_id,empresa,peso,altura,ancho,fondo) VALUES(@id,@rut,@address,'Por asignar',@weight,@height,@width,@depth)",
-                ct,
-                ("fee", Number(plan.Totals, "shipping")),
-                ("id", shippingId.Value),
-                ("rut", rut),
-                ("address", plan.AddressId!.Value),
-                ("weight", plan.Weight),
-                ("height", plan.Height),
-                ("width", plan.Width),
-                ("depth", plan.Depth)
+                "envio",
+                shipping,
+                ct
             );
         }
         var orderId = await RelationalStore.Next(c, tx, "venta", "id", ct);
-        await RelationalStore.Exec(
+        await RelationalStore.Insert(
             c,
             tx,
-            "INSERT INTO public.venta(id,cliente_id,emprendedor_id,despacho,descripcion) VALUES(@id,@rut,@seller,@shipping,'Venta registrada desde Shopping')",
-            ct,
-            ("id", orderId),
-            ("rut", rut),
-            ("seller", plan.Seller),
-            ("shipping", (object?)shippingId ?? DBNull.Value)
+            "venta",
+            new JsonObject
+            {
+                ["id"] = orderId,
+                ["cliente_id"] = rut,
+                ["emprendedor_id"] = plan.Seller,
+                ["despacho"] = shippingId,
+                ["descripcion"] = "Venta registrada desde Shopping",
+            },
+            ct
         );
         foreach (var line in plan.Lines.GroupBy(x => (Id(x), Text(x, "variant"))))
         {
@@ -369,30 +380,38 @@ public sealed class CommerceService(DatabaseService database, StateService state
             var service = Text(row, "type") == "Servicio";
             var qty = (int)line.Sum(x => Number(x, "qty"));
             if (service)
-                await RelationalStore.Exec(
+                await RelationalStore.Insert(
                     c,
                     tx,
-                    "INSERT INTO public.contratar(servicio_id,venta_id,cliente_id,emprendedor_id,cantidad,preciounitario,direccion_id) VALUES(@item,@order,@rut,@seller,@qty,0,@address)",
-                    ct,
-                    ("item", (int)Number(row, "dbId")),
-                    ("order", orderId),
-                    ("rut", rut),
-                    ("seller", plan.Seller),
-                    ("qty", qty),
-                    ("address", (object?)plan.AddressId ?? DBNull.Value)
+                    "contratar",
+                    new JsonObject
+                    {
+                        ["servicio_id"] = (int)Number(row, "dbId"),
+                        ["venta_id"] = orderId,
+                        ["cliente_id"] = rut,
+                        ["emprendedor_id"] = plan.Seller,
+                        ["cantidad"] = qty,
+                        ["preciounitario"] = 0,
+                        ["direccion_id"] = plan.AddressId,
+                    },
+                    ct
                 );
             else
-                await RelationalStore.Exec(
+                await RelationalStore.Insert(
                     c,
                     tx,
-                    "INSERT INTO public.comprar(producto_id,caracteristicas_id,venta_id,cliente_id,emprendedor_id,cantidad,preciounitario) VALUES(@item,@variant,@order,@rut,@seller,@qty,0)",
-                    ct,
-                    ("item", (int)Number(row, "dbId")),
-                    ("variant", (int)Number(row, "variant")),
-                    ("order", orderId),
-                    ("rut", rut),
-                    ("seller", plan.Seller),
-                    ("qty", qty)
+                    "comprar",
+                    new JsonObject
+                    {
+                        ["producto_id"] = (int)Number(row, "dbId"),
+                        ["caracteristicas_id"] = (int)Number(row, "variant"),
+                        ["venta_id"] = orderId,
+                        ["cliente_id"] = rut,
+                        ["emprendedor_id"] = plan.Seller,
+                        ["cantidad"] = qty,
+                        ["preciounitario"] = 0,
+                    },
+                    ct
                 );
         }
         var total = await RelationalStore.Query(
@@ -403,19 +422,33 @@ public sealed class CommerceService(DatabaseService database, StateService state
             ("id", orderId)
         );
         var paymentId = await RelationalStore.Next(c, tx, "mediopago", "id", ct);
-        await RelationalStore.Exec(
+        await RelationalStore.Insert(
             c,
             tx,
-            "INSERT INTO public.mediopago(id,cliente_id,tipo,marca,digitos,codigotransferencia) VALUES(@id,@rut,@type,@brand,@last,@reference);INSERT INTO public.vender(venta_id,mediopago_id,monto) VALUES(@order,@id,@total)",
-            ct,
-            ("id", paymentId),
-            ("rut", rut),
-            ("type", request.Payment),
-            ("brand", request.Payment == "Tarjeta" ? "Tarjeta" : ""),
-            ("last", request.Payment == "Tarjeta" ? (object)request.CardLast4! : DBNull.Value),
-            ("reference", request.TransferCode ?? ""),
-            ("order", orderId),
-            ("total", (int)Number(total[0], "total"))
+            "mediopago",
+            new JsonObject
+            {
+                ["id"] = paymentId,
+                ["cliente_id"] = rut,
+                ["tipo"] = request.Payment,
+                ["marca"] = request.Payment == "Tarjeta" ? "Tarjeta" : "",
+                ["digitos"] = request.Payment == "Tarjeta" ? request.CardLast4 : null,
+                ["codigotransferencia"] = request.TransferCode ?? "",
+            },
+            ct
+        );
+        await RelationalStore.Insert(
+            c,
+            tx,
+            "vender",
+            new JsonObject
+            {
+                ["venta_id"] = orderId,
+                ["mediopago_id"] = paymentId,
+                ["fecha"] = DateTime.Today.ToString("yyyy-MM-dd"),
+                ["monto"] = (int)Number(total[0], "total"),
+            },
+            ct
         );
         await RelationalStore.Exec(
             c,

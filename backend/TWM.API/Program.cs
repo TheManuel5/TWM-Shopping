@@ -28,6 +28,7 @@ var builder = WebApplication.CreateBuilder(
                 "--set-password",
                 "--upgrade-imported-hashes",
                 "--migrate-transport-hashes",
+                "--migrate",
             }.Contains(args[0])
                 ? []
                 : args,
@@ -62,6 +63,7 @@ builder
     );
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<DatabaseService>();
+builder.Services.AddSingleton<DatabaseMigrationService>();
 builder.Services.AddScoped<AccountService>();
 builder.Services.AddScoped<RelationalStore>();
 builder.Services.AddScoped<ImportedCredentialMigration>();
@@ -148,8 +150,15 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 app.MapHealthRoutes();
 app.MapControllers();
-if (builder.Configuration.GetValue<bool>("Database:Initialize"))
-    await app.Services.GetRequiredService<DatabaseService>().Initialize();
+if (args.Length == 1 && args[0] == "--migrate")
+{
+    var applied = await app.Services.GetRequiredService<DatabaseMigrationService>().Apply();
+    Console.WriteLine(applied.Count == 0
+        ? "La base ya tenía todas las migraciones aplicadas."
+        : "Migraciones aplicadas: " + string.Join(", ", applied));
+    return;
+}
+await app.Services.GetRequiredService<DatabaseService>().ValidateInstalledSchema();
 if (args.Length == 2 && args[0] == "--admin-rut")
 {
     using var scope = app.Services.CreateScope();

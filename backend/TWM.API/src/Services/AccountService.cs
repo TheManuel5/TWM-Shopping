@@ -38,7 +38,7 @@ public sealed class AccountService(DatabaseService database)
             c,
             null,
             """
-            SELECT jsonb_build_object('rut',coalesce(c.run,e.run),'run',coalesce(c.run,e.run),'nombre',coalesce(c.nombre,e.nombre)||' '||coalesce(c.apellido,e.apellido),'fechaNacimiento',coalesce(c.fechanac,e.fechanac),'role',CASE WHEN e.run IS NOT NULL AND (p.allowed_roles IS NULL OR p.allowed_roles ? 'Emprendedor') THEN 'Vendedor' ELSE 'Comprador' END,'canBuy',c.run IS NOT NULL AND (p.allowed_roles IS NULL OR p.allowed_roles ? 'Cliente'),'canSell',e.run IS NOT NULL AND (p.allowed_roles IS NULL OR p.allowed_roles ? 'Emprendedor'),'canAdmin',coalesce(p.admin,false),'active',coalesce(p.active,true),'authVersion',coalesce(p.auth_version,''),'email',coalesce((SELECT correo FROM public.correo WHERE cliente_id=c.run ORDER BY correo LIMIT 1),(SELECT correo FROM public.correo WHERE emprendedor_id=e.run ORDER BY correo LIMIT 1),''),'telefono',coalesce((SELECT telefono FROM public.telefono WHERE cliente_id=c.run ORDER BY telefono LIMIT 1),(SELECT telefono FROM public.telefono WHERE emprendedor_id=e.run ORDER BY telefono LIMIT 1),''),'direccion',coalesce((SELECT calle||' '||numero FROM public.direccion WHERE cliente_id=c.run OR emprendedor_id=e.run ORDER BY id LIMIT 1),''))::text
+            SELECT jsonb_build_object('rut',coalesce(c.run,e.run),'run',coalesce(c.run,e.run),'nombre',coalesce(c.nombre,e.nombre)||' '||coalesce(c.apellido,e.apellido),'fechaNacimiento',coalesce(c.fechanac,e.fechanac),'role',CASE WHEN e.run IS NOT NULL AND (p.allowed_roles IS NULL OR p.allowed_roles ? 'Emprendedor') THEN 'Vendedor' ELSE 'Comprador' END,'canBuy',c.run IS NOT NULL AND (p.allowed_roles IS NULL OR p.allowed_roles ? 'Cliente'),'canSell',e.run IS NOT NULL AND (p.allowed_roles IS NULL OR p.allowed_roles ? 'Emprendedor'),'canAdmin',coalesce(p.admin,false),'active',coalesce(p.active,true),'authVersion',coalesce(p.auth_version,''),'email',coalesce((SELECT correo FROM public.correo WHERE cliente_id=c.run ORDER BY correo LIMIT 1),(SELECT correo FROM public.correo WHERE emprendedor_id=e.run ORDER BY correo LIMIT 1),''),'telefono',coalesce((SELECT telefono::text FROM public.telefono WHERE cliente_id=c.run ORDER BY telefono LIMIT 1),(SELECT telefono::text FROM public.telefono WHERE emprendedor_id=e.run ORDER BY telefono LIMIT 1),''),'direccion',coalesce((SELECT d.calle||' '||d.numero FROM public.registrar r JOIN public.direccion d ON d.cpostal=r.direccion_id WHERE r.cliente_id=c.run ORDER BY d.cpostal LIMIT 1),(SELECT d.calle||' '||d.numero FROM public.direccion d WHERE d.emprendedor_id=e.run ORDER BY d.cpostal LIMIT 1),''))::text
             FROM public.cliente c FULL JOIN public.emprendedor e ON c.run=e.run LEFT JOIN shopping_ui.principals p ON p.rut=coalesce(c.run,e.run) WHERE coalesce(c.run,e.run)=@rut
             """,
             ct,
@@ -91,6 +91,20 @@ public sealed class AccountService(DatabaseService database)
                         Convert.ToHexStringLower(
                             SHA256.HashData(Encoding.UTF8.GetBytes(request.Password))
                         )
+                    )
+                )
+            )
+            {
+                (matchedTable, matchedHash, upgradeFromPlain) = (table, hash, true);
+            }
+            else if (
+                plainSupplied
+                && hash.Length == 32
+                && hash.All(Uri.IsHexDigit)
+                && CryptographicOperations.FixedTimeEquals(
+                    Encoding.ASCII.GetBytes(hash.ToLowerInvariant()),
+                    Encoding.ASCII.GetBytes(
+                        Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(request.Password)))
                     )
                 )
             )
@@ -218,17 +232,28 @@ public sealed class AccountService(DatabaseService database)
         var tables =
             request.Rol == "vendedor" ? new[] { "cliente", "emprendedor" } : new[] { "cliente" };
         foreach (var table in tables)
-            await RelationalStore.Exec(
+        {
+            var fields = new JsonObject
+            {
+                ["run"] = rut,
+                ["nombre"] = names[0],
+                ["apellido"] = names.Length > 1 ? names[1] : "",
+                ["fechanac"] = request.FechaNacimiento.ToString("yyyy-MM-dd"),
+                ["passwd"] = hash,
+            };
+            if (table == "emprendedor")
+            {
+                fields["web"] = null;
+                fields["empresa_id"] = null;
+            }
+            await RelationalStore.Insert(
                 c,
                 tx,
-                $"INSERT INTO public.{table}(run,nombre,apellido,fechanac,passwd) VALUES(@rut,@name,@surname,@born,@hash)",
-                ct,
-                ("rut", rut),
-                ("name", names[0]),
-                ("surname", names.Length > 1 ? names[1] : ""),
-                ("born", request.FechaNacimiento),
-                ("hash", hash)
+                table,
+                fields,
+                ct
             );
+        }
         await RelationalStore.Contacts(
             c,
             tx,
@@ -246,16 +271,31 @@ public sealed class AccountService(DatabaseService database)
         )
             throw new ArgumentException("Completa calle, número y comuna de la dirección inicial.");
         var addressId = await RelationalStore.Next(c, tx, "direccion", "id", ct);
-        await RelationalStore.Exec(
+        await RelationalStore.Insert(
             c,
             tx,
-            "INSERT INTO public.direccion(id,calle,numero,comuna_id,cliente_id) VALUES(@id,@street,@number,@commune,@rut);INSERT INTO public.registrar(cliente_id,direccion_id) VALUES(@rut,@id)",
-            ct,
-            ("id", addressId),
-            ("street", request.Address.Street.Trim()),
-            ("number", request.Address.Number),
-            ("commune", request.Address.CommuneId),
-            ("rut", rut)
+            "direccion",
+            new JsonObject
+            {
+                ["id"] = addressId,
+                ["codpostal"] = addressId.ToString(),
+                ["calle"] = request.Address.Street.Trim(),
+                ["numero"] = request.Address.Number,
+                ["pasaje"] = null,
+                ["sector"] = null,
+                ["comuna_id"] = request.Address.CommuneId,
+                ["cliente_id"] = rut,
+                ["emprendedor_id"] = request.Rol == "vendedor" ? rut : null,
+                ["empresa_id"] = null,
+            },
+            ct
+        );
+        await RelationalStore.Insert(
+            c,
+            tx,
+            "registrar",
+            new JsonObject { ["cliente_id"] = rut, ["direccion_id"] = addressId },
+            ct
         );
         await RelationalStore.Exec(
             c,

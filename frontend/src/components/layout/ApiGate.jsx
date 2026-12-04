@@ -131,6 +131,20 @@ export default function ApiGate({ children }) {
         let profile = null
         try { profile = await apiService.me() } catch (error) { if (error.status !== 401) throw error }
         if (!active) return
+      const directAdminFunctions = window.location.pathname === '/admin/funciones-sql'
+      const signInPage = ['/login', '/register', '/register-success'].includes(window.location.pathname)
+      if (directAdminFunctions) {
+        setServerUser(profile)
+        setReady(true)
+        setError('')
+        return
+      }
+      if (signInPage) {
+        setServerUser(profile)
+        setReady(true)
+        setError('')
+        return
+      }
         setStage('database'); setTarget(range('database').from)
         // Mientras el servidor consulta no hay bytes que medir: el tramo avanza según
         // la duración de la carga anterior y nunca supera su límite hasta que responde.

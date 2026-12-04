@@ -23,6 +23,8 @@ Base `http://localhost:5156/api`. JSON UTF-8, cookie HttpOnly `shopping.session`
 | GET/POST/PUT/DELETE | `/admin/database/tables/{tabla}` | Lectura hasta 100 filas; mutaciones con fields y key JSON; nunca devuelve passwd |
 | GET | `/admin/database/queries` | Firmas de funciones analíticas verificadas |
 | POST | `/admin/database/queries/{id}` | Array de parámetros, tipos validados; resultado SQL |
+| GET | `/admin/database/functions` | Catálogo de funciones de la base entregada, firmas y tablas/eventos que activan cada trigger; solo Admin |
+| POST | `/admin/database/functions/{id}` | Ejecuta una función no-trigger en una transacción que se revierte al final; devuelve filas sin `passwd` |
 | PUT | `/admin/database/accounts/{rut}/password` | next; solo Admin |
 
 Recursos: `catalogo`, `productos`, `servicios`, `usuarios`, `empresas`, `pedidos`, `cotizaciones`, `devoluciones`, `tarifas`, `categorias`, `mensajes`, `conversaciones`. Categorías jerárquicas se modifican mediante `/state/transaction`. Los IDs de catálogo tienen formato `P-ID-RUT` o `S-ID-RUT`: distinguen tipo y vendedor.
@@ -49,6 +51,29 @@ Cada endpoint recibe y devuelve un DTO definido en `backend/TWM.API/src/Dtos`. E
 Un DTO inválido responde 400 con `ErrorResponse` y mensajes en español; por ejemplo `{"message":"Indica el RUT.","errors":{"Rut":["Indica el RUT."]}}`. Los identificadores (`id`, `sku`, `quoteId`) se aceptan como texto o número, y las cantidades y precios también como texto numérico.
 
 Las filas de las colecciones (productos, pedidos, cotizaciones…) y los resultados de las tablas y funciones SQL siguen viajando como JSON, porque sus columnas dependen de cada tabla o función; los envoltorios que las contienen sí son DTOs.
+
+## Base entregada y migraciones
+
+Configura `ConnectionStrings__PostgreConnection` en `backend/TWM.API/.env` para apuntar a la base que contiene los cuatro SQL entregados. Ejecuta las migraciones explícitamente desde PowerShell:
+
+```powershell
+.\backend\scripts\Apply-DatabaseMigrations.ps1
+```
+
+El comando registra versión y checksum en `twm_meta.schema_migrations`. La API solo valida los objetos requeridos al arrancar; no crea ni modifica el esquema de forma automática. Las migraciones propias están en `database/migrations/` y preservan los cuatro archivos fuente.
+
+Para habilitar el acceso Admin de una cuenta ya existente y establecer su contraseña localmente:
+
+```powershell
+.\backend\scripts\Set-LocalAdministrator.ps1 -Rut '20.000.001-3'
+.\backend\scripts\Set-LocalPassword.ps1 -Rut '20.000.001-3'
+```
+
+El panel **Funciones SQL** se abre en `/admin/funciones-sql`. Esa ruta puede cargar sin descargar el estado completo de la tienda, para permitir la administración de funciones mientras se completa la adaptación de las lecturas.
+
+La actualización de Cliente requiere `key: { "run": "..." }` y `fields` con uno o más de `nombre`, `apellido` o `fechanac`. Se actualizan solo los campos enviados; el RUN es inmutable y no se admite cambiarlo. Ejemplo: `fields: { "apellido": "Flores" }` conserva nombre, fecha de nacimiento y contraseña.
+
+La compatibilidad completa de lecturas, compras, reportes y tablas separadas sigue documentada como pendiente en `TODO.md`; aplicar migraciones no implica que todos esos flujos ya estén adaptados.
 
 ## Actualización para entrega_mejorada
 

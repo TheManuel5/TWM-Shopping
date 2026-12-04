@@ -7,6 +7,7 @@ import CatalogPage from '../pages/Catalog/CatalogPage'
 import CheckoutPage from '../pages/Checkout/CheckoutPage'
 import Home from '../pages/Home/Home'
 import InventoryOffersPage from '../pages/InventoryOffers/InventoryOffersPage'
+import FuncionesSqlPage from '../pages/FuncionesSql/FuncionesSqlPage'
 import Login from '../pages/Login/LoginPage'
 import ManageCompaniesPage from '../pages/ManageCompanies/ManageCompaniesPage'
 import ManageUsersPage from '../pages/ManageUsers/ManageUsersPage'
@@ -82,6 +83,7 @@ export default function AppRoutes() {
             <Route path="/admin/usuarios" element={<ManageUsersPage />} />
             <Route path="/admin/empresas" element={<ManageCompaniesPage />} />
             <Route path="/admin/reportes" element={<AnalyticsReportsPage />} />
+            <Route path="/admin/funciones-sql" element={<FuncionesSqlPage />} />
           </Route>
         </Route>
 

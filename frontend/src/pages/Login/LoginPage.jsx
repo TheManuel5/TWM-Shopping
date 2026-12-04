@@ -137,8 +137,10 @@ export default function Login() {
       // Un instante para que el contador llegue a 100 antes de entrar.
       await new Promise(resolve => setTimeout(resolve, 450))
       const normalizedRut = account.rut?.replace(/[.\s]/g, '').toUpperCase()
-      const destination = normalizedRut === '20000001-3'
-        ? '/vendedor/dashboard'
+      const destination = account.canAdmin
+        ? '/admin/funciones-sql'
+        : normalizedRut === '20000001-3'
+          ? '/vendedor/dashboard'
         : location.state?.from ?? '/inicio'
       navigate(destination, { replace: true })
 

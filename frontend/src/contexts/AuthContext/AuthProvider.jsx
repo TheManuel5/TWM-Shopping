@@ -17,14 +17,20 @@ function serverView(profile) {
   if (!profile) return null
   const selected = sessionStorage.getItem('shopping-view:' + profile.rut)
   const allowed = [...(profile.canBuy !== false ? ['Comprador'] : []), ...(profile.canSell ? ['Vendedor'] : []), ...(profile.canAdmin ? ['Admin'] : [])]
-  return { ...profile, serverRole: profile.role, role: allowed.includes(selected) ? selected : profile.role }
+  const defaultRole = profile.canAdmin ? 'Admin' : profile.role
+  return { ...profile, serverRole: profile.role, role: allowed.includes(selected) ? selected : defaultRole }
 }
 export default function AuthProvider({ children }) {
   const [user, setUser] = useState(readSession)
   const [selectedComuna, setSelectedComuna] = useCollection('comuna', 'Osorno')
   useEffect(() => { document.documentElement.dataset.reducedMotion = String(readCollection('preferences:' + user?.rut, {}).reducedMotion || false) }, [user?.rut])
   const login = useCallback(async (data, remember = false, onProgress) => {
-    if (API_MODE) { await loadRemoteState(onProgress); setUser(serverView(data)); return }
+    if (API_MODE) {
+      const view = serverView(data)
+      setUser(view)
+      if (!data?.canAdmin) await loadRemoteState(onProgress)
+      return
+    }
     localStorage.removeItem(sessionKey)
     sessionStorage.removeItem(sessionKey)
     const storage = remember ? localStorage : sessionStorage

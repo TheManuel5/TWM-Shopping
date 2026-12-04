@@ -76,6 +76,8 @@ public sealed partial class RelationalStore
         CancellationToken ct
     )
     {
+        if (table.Equals("direccion", StringComparison.OrdinalIgnoreCase) && column == "id")
+            column = "cpostal";
         await using var cmd = new NpgsqlCommand(
             $"SELECT COALESCE(max({column}),0)+1 FROM public.{table}",
             c,

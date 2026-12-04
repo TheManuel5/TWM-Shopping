@@ -34,6 +34,7 @@ Marketplace de productos y servicios para compradores, vendedores y administrado
 - **Postventa:** estados de pedido, seguimiento, devoluciones parciales, reseñas de compras entregadas, preguntas y respuestas, y mensajería.
 - **Paneles:** panel personal de compras y ventas por cuenta, y panel de administración general con directorio de usuarios.
 - **Reportes:** reportes comerciales, funciones SQL con parámetros y filtros JSON, exportación a PDF y administración de las tablas `public`.
+- **Administración SQL:** catálogo ejecutable de funciones de la base y vista de triggers, disponible desde el acceso discreto «Funciones SQL» para Admin.
 
 La interfaz se adapta a móvil, muestra Skeleton durante la carga y mensajes visibles ante errores y conflictos.
 
@@ -48,7 +49,7 @@ La interfaz se adapta a móvil, muestra Skeleton durante la carga y mensajes vis
 | `backend/Shopping.postman_collection.json` | Colección Postman |
 | `database/` | Los cuatro SQL del equipo: tablas, funciones, triggers e inserts |
 | `minuta/` | Minutas semanales |
-| `*.ps1` (raíz) | Instalación, arranque y administración local |
+| `backend/scripts/*.ps1` | Arranque de la instancia aislada, migraciones y administración local |
 
 ### Organización del backend
 
@@ -65,30 +66,34 @@ La interfaz se adapta a móvil, muestra Skeleton durante la carga y mensajes vis
 
 ## Requisitos
 
-- PostgreSQL 15 o posterior, con `psql` disponible
+- PostgreSQL 15 o posterior (esta máquina tiene una instancia portátil PostgreSQL 18.7 aislada)
 - SDK de .NET 10
 - Node.js 22.12 o superior
 - Windows PowerShell (los scripts de la raíz son `.ps1`)
 
 ## Instalación
 
-1. Crear `backend/TWM.API/.env` a partir de `.env.example` y configurar host, puerto, usuario y contraseña de PostgreSQL.
-2. Crear `frontend/.env` a partir de `frontend/.env.example`.
-3. Instalar dependencias y crear la base:
+1. En este equipo, la instancia portátil ya está creada en `%LOCALAPPDATA%\TWM-Shopping`; los scripts originales se cargaron en `twm_shopping_entrega_test` y el `.env` local ya apunta a ella.
+2. Aplicar las migraciones explícitamente y preparar las dependencias del frontend:
 
 ```powershell
+.\backend\scripts\Start-DeliveredDatabase.ps1
+.\backend\scripts\Apply-DatabaseMigrations.ps1
 npm --prefix frontend ci
-.\Install-LocalDatabase.ps1 -Database shopping_twm_local -AdministratorRut '20.000.001-3'
 ```
-
-El instalador crea una base **nueva**, importa los cuatro SQL en UTF-8 deteniéndose al primer error y convierte a bcrypt los hashes reconocidos de la carga. Puede tardar varios minutos. No reemplaza bases existentes.
 
 Los archivos `.env` son privados y no se versionan.
 
 ## Ejecución
 
 ```powershell
-.\Start-Local.ps1
+.\backend\scripts\Start-LocalApi.ps1
+```
+
+En otra ventana de PowerShell:
+
+```powershell
+npm --prefix frontend run dev
 ```
 
 | Servicio | Dirección |
@@ -98,7 +103,7 @@ Los archivos `.env` son privados y no se versionan.
 | Estado de la base | http://localhost:5156/api/health/database |
 
 - Usar siempre `localhost` (no `127.0.0.1`) para conservar la cookie de sesión.
-- `.\Stop-Local.ps1` detiene los procesos que registró el iniciador.
+- Para detener PostgreSQL cuando termines: `.\backend\scripts\Stop-DeliveredDatabase.ps1`.
 - Si otra API ocupa el puerto 5156, cerrarla antes de iniciar.
 
 ## Cuentas y permisos
@@ -109,17 +114,20 @@ Las cuentas provienen de los SQL del equipo; la aplicación no crea cuentas de d
 - Administrador es un permiso adicional que se asigna expresamente.
 - «Modo de uso» elige una sola vista y sus acciones; no crea cuentas ni otorga permisos.
 
-La cuenta de administración elegida por el equipo es **20.000.001-3**, con los tres permisos. Antes de usarla o compartir acceso, definir una contraseña propia:
+La cuenta de administración elegida por el equipo es **20.000.001-3**. La base aislada tiene asignado el permiso Admin; antes del primer uso, define una contraseña propia:
 
 ```powershell
-.\Set-Password.ps1 -Rut '20.000.001-3'
+.\backend\scripts\Set-LocalAdministrator.ps1 -Rut '20.000.001-3'
+.\backend\scripts\Set-LocalPassword.ps1 -Rut '20.000.001-3'
 ```
 
 El script pide la contraseña de forma privada. Para asignar administración a otro RUT existente:
 
 ```powershell
-.\Set-Administrator.ps1 -Rut RUT_EXISTENTE
+.\backend\scripts\Set-LocalAdministrator.ps1 -Rut RUT_EXISTENTE
 ```
+
+La instancia aislada de esta entrega ya tiene asignado ese permiso Admin. El script de contraseña pide el valor sin mostrarlo y lo guarda con BCrypt.
 
 ### Paneles
 
@@ -128,11 +136,12 @@ El script pide la contraseña de forma privada. Para asignar administración a o
 
 ## Base de datos
 
-- La base que usa la API es la configurada en `backend/TWM.API/.env`. El nombre por defecto del instalador es `shopping_twm_local`.
-- En el PC de desarrollo, sobre `proyectobd`, la migración de cuentas antiguas al formato canónico del navegador (`dotnet run --project backend/TWM.API -- --migrate-transport-hashes`, con `--dry-run` previo) convirtió 1998 cuentas con respaldo previo. Tres filas no pudieron verificarse con la carga original (RUT 20.000.001-3, 20.000.002-1 y 44.444.444-4); si no entran, el administrador les asigna una contraseña en Administración.
-- Al arrancar, la API valida el modelo y crea el esquema `shopping_ui` (permisos, carrito, preferencias y metadatos web). Luego aplica `backend/TWM.API/src/Config/web_compatibility.sql`.
+- La API usa la base configurada en `backend/TWM.API/.env`; aquí apunta a `twm_shopping_entrega_test` en la instancia local aislada.
+- Las claves legacy se conservan. Si no se pueden verificar al iniciar sesión, el administrador puede asignar una contraseña nueva con el script local; no se crean ni se cambian contraseñas de otras cuentas.
+- Al arrancar, la API valida el esquema con consultas de solo lectura. Para la base entregada, aplica los cambios de `database/migrations/` manualmente con `backend/scripts/Apply-DatabaseMigrations.ps1`; el arranque no ejecuta DDL.
+- Las migraciones 001–003 preparan actualización parcial de Cliente (RUN inmutable), datos auxiliares de aplicación, cotizaciones y compatibilidad BCrypt. En el entorno de desarrollo actual se aplicaron solo a `twm_shopping_entrega_test`; la adaptación completa de catálogo, compras, reportes y otras relaciones sigue en `TODO.md`.
 - El arranque no ejecuta los inserts ni modifica los cuatro SQL originales.
-- Las cotizaciones se mantienen cada minuto mientras la API está activa: precio fijo 15 días, ajustes semanales posteriores y purga a los 45 días.
+- El ciclo completo de precios y cotizaciones se revisará junto con la adaptación de consultas pendiente en el paso 5 de `TODO.md`.
 
 ## Fotografías del catálogo
 

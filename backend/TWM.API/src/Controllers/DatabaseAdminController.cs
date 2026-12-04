@@ -98,33 +98,223 @@ public sealed class DatabaseAdminController(
         CancellationToken ct
     )
     {
-        if (request.Fields["passwd"] is JsonNode password)
+        var isClientUpdate =
+            action == "update" && table.Equals("cliente", StringComparison.OrdinalIgnoreCase);
+        if (isClientUpdate)
+        {
+            if (request.Fields.Any(pair => pair.Key.Equals("run", StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException("El RUN del cliente es inmutable.");
+            if (request.Fields.Any(pair => pair.Key.Equals("passwd", StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException("Cambia la contraseña desde la opción de restablecimiento de contraseña.");
+        }
+
+        var passwordField = request.Fields.FirstOrDefault(pair =>
+            pair.Key.Equals("passwd", StringComparison.OrdinalIgnoreCase)
+        );
+        if (passwordField.Key != null && action == "update")
+            throw new ArgumentException("Cambia la contraseña desde la opción de restablecimiento de contraseña.");
+        if (passwordField.Key is { } passwordKey && passwordField.Value is JsonNode password)
         {
             var raw = password.ToString();
             if (System.Text.Encoding.UTF8.GetByteCount(raw) is < 8 or > 72)
                 throw new ArgumentException("La contraseña debe tener entre 8 y 72 bytes.");
-            request.Fields["passwd"] = BCrypt.Net.BCrypt.HashPassword(raw, 12);
+            request.Fields[passwordKey] = BCrypt.Net.BCrypt.HashPassword(raw, 12);
         }
         await using var c = await database.Open(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         await state.Lock(c, tx, ct);
-        var sql =
-            action == "insert" ? "SELECT public.fn_crud_insert(@table,@fields::jsonb)::text"
-            : action == "update"
-                ? "SELECT public.fn_crud_update(@table,@key::jsonb,@fields::jsonb)::text"
-            : "SELECT public.fn_crud_delete(@table,@key::jsonb)::text";
-        await RelationalStore.Exec(
-            c,
-            tx,
-            sql,
-            ct,
-            ("table", table),
-            ("key", request.Key?.ToJsonString() ?? "{}"),
-            ("fields", request.Fields.ToJsonString())
-        );
+        if (isClientUpdate)
+        {
+            var run = request.Key?.FirstOrDefault(pair =>
+                pair.Key.Equals("run", StringComparison.OrdinalIgnoreCase)
+            ).Value?.ToString();
+            if (string.IsNullOrWhiteSpace(run))
+                throw new ArgumentException("Indica el RUN del cliente en la clave.");
+            await RelationalStore.Exec(
+                c,
+                tx,
+                "SELECT public.fn_crud_update_cliente_parcial(@run::varchar(10),@fields::jsonb)",
+                ct,
+                ("run", run),
+                ("fields", request.Fields.ToJsonString())
+            );
+        }
+        else if (action == "insert")
+        {
+            await RelationalStore.Insert(c, tx, table, request.Fields, ct);
+        }
+        else if (action == "update")
+            await RelationalStore.Update(
+                c,
+                tx,
+                table,
+                request.Key ?? new JsonObject(),
+                request.Fields,
+                ct
+            );
+        else
+            await RelationalStore.Delete(
+                c,
+                tx,
+                table,
+                request.Key ?? new JsonObject(),
+                ct
+            );
         await state.Bump(c, tx, ct);
         await tx.CommitAsync(ct);
         return new StatusResponse("ok");
+    }
+
+    [HttpGet("functions")]
+    [ProducesResponseType<IReadOnlyList<DatabaseFunctionInfoResponse>>(StatusCodes.Status200OK)]
+    public async Task<IReadOnlyList<DatabaseFunctionInfoResponse>> Functions(CancellationToken ct)
+    {
+        await using var c = await database.Open(ct);
+        var rows = await RelationalStore.Query(
+            c,
+            null,
+            """
+            SELECT jsonb_build_object(
+                'id',p.oid::text,
+                'name',p.proname,
+                'arguments',pg_get_function_arguments(p.oid),
+                'returns',pg_get_function_result(p.oid),
+                'volatility',CASE p.provolatile WHEN 'i' THEN 'immutable' WHEN 's' THEN 'stable' ELSE 'volatile' END,
+                'triggerOnly',p.prorettype='trigger'::regtype,
+                'triggerTables',coalesce((
+                    SELECT jsonb_agg(DISTINCT rel.relname)
+                    FROM pg_trigger trigger_row
+                    JOIN pg_class rel ON rel.oid=trigger_row.tgrelid
+                    WHERE trigger_row.tgfoid=p.oid AND NOT trigger_row.tgisinternal
+                ),'[]'::jsonb),
+                'triggerBindings',coalesce((
+                    SELECT jsonb_agg(jsonb_build_object(
+                        'trigger',trigger_row.tgname,
+                        'table',rel.relname,
+                        'events',(
+                            SELECT jsonb_agg(event_row.operation ORDER BY event_row.ordinal)
+                            FROM (VALUES
+                                (1,'INSERT',(trigger_row.tgtype::int & 4)<>0),
+                                (2,'DELETE',(trigger_row.tgtype::int & 8)<>0),
+                                (3,'UPDATE',(trigger_row.tgtype::int & 16)<>0),
+                                (4,'TRUNCATE',(trigger_row.tgtype::int & 32)<>0)
+                            ) AS event_row(ordinal,operation,enabled)
+                            WHERE event_row.enabled
+                        )
+                    ) ORDER BY rel.relname,trigger_row.tgname)
+                    FROM pg_trigger trigger_row
+                    JOIN pg_class rel ON rel.oid=trigger_row.tgrelid
+                    WHERE trigger_row.tgfoid=p.oid AND NOT trigger_row.tgisinternal
+                ),'[]'::jsonb),
+                'parameters',(
+                    SELECT coalesce(jsonb_agg(jsonb_build_object(
+                        'name',coalesce(p.proargnames[a.n],'parametro_'||a.n),
+                        'type',format_type(a.t,NULL),
+                        'optional',a.n>p.pronargs-p.pronargdefaults
+                    ) ORDER BY a.n),'[]'::jsonb)
+                    FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY a(t,n)
+                )
+            )::text
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid=p.pronamespace
+            WHERE n.nspname='public' AND p.prokind='f'
+              AND (p.proname LIKE 'fn_%' OR p.proname LIKE 'tg_%')
+            ORDER BY p.proname, p.oid
+            """,
+            ct
+        );
+        return rows.Deserialize<List<DatabaseFunctionInfoResponse>>(Web) ?? [];
+    }
+
+    [HttpPost("functions/{id}")]
+    [ProducesResponseType<JsonArray>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest)]
+    public async Task<JsonArray> ExecuteFunction(
+        string id,
+        [FromBody] JsonArray arguments,
+        CancellationToken ct
+    )
+    {
+        if (!uint.TryParse(id, out var oid))
+            throw new ArgumentException("Función desconocida.");
+
+        await using var c = await database.Open(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        try
+        {
+            var functions = await RelationalStore.Query(
+                c,
+                tx,
+                "SELECT jsonb_build_object('name',p.proname,'types',oidvectortypes(p.proargtypes),'count',p.pronargs,'defaults',p.pronargdefaults,'names',to_jsonb(p.proargnames),'triggerOnly',p.prorettype='trigger'::regtype)::text FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.oid=@oid::oid AND p.prokind='f' AND (p.proname LIKE 'fn_%' OR p.proname LIKE 'tg_%')",
+                ct,
+                ("oid", (long)oid)
+            );
+            var functionInfo = functions.FirstOrDefault()
+                ?? throw new ArgumentException("Función no permitida.");
+            if (functionInfo["triggerOnly"]?.GetValue<bool>() == true)
+                throw new ArgumentException(
+                    "Esta función se ejecuta mediante su trigger de tabla y no se puede llamar directamente."
+                );
+
+            var count = (int)StateService.Number(functionInfo, "count");
+            var required = count - (int)StateService.Number(functionInfo, "defaults");
+            if (arguments.Count < required || arguments.Count > count)
+                throw new ArgumentException("Completa los parámetros requeridos.");
+
+            var types = StateService
+                .Text(functionInfo, "types")
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var allowed = new HashSet<string>
+            {
+                "integer", "smallint", "bigint", "text", "character varying", "character",
+                "date", "timestamp without time zone", "timestamp with time zone", "interval",
+                "numeric", "boolean", "json", "jsonb", "integer[]", "smallint[]", "bigint[]",
+                "text[]", "character varying[]", "boolean[]", "numeric[]",
+            };
+            if (types.Any(type => !allowed.Contains(type)))
+                throw new ArgumentException("La firma de esta función no está disponible en el ejecutor.");
+
+            var names = StateService.Rows(functionInfo["names"]);
+            var calls = new List<string>();
+            var values = new List<(string, object)>();
+            for (var i = 0; i < arguments.Count; i++)
+            {
+                var argument = arguments[i];
+                if (argument == null || argument is JsonValue && argument.ToString() == "")
+                {
+                    if (i < required)
+                        throw new ArgumentException(
+                            "Completa el parámetro requerido: " + names[i]
+                        );
+                    continue;
+                }
+
+                var name = (names[i]?.ToString() ?? $"parametro_{i + 1}").Replace("\"", "\"\"");
+                var type = types[i];
+                var expression = type.EndsWith("[]", StringComparison.Ordinal)
+                    ? $"ARRAY(SELECT jsonb_array_elements_text(CAST(@a{i} AS jsonb)))::{type}"
+                    : $"CAST(@a{i} AS {type})";
+                calls.Add($"\"{name}\" => {expression}");
+                values.Add(
+                    ("a" + i, argument is JsonObject or JsonArray ? argument.ToJsonString() : argument.ToString())
+                );
+            }
+
+            var functionName = StateService.Text(functionInfo, "name").Replace("\"", "\"\"");
+            var sql =
+                $"SELECT coalesce((CASE WHEN jsonb_typeof(to_jsonb(result))='object' THEN to_jsonb(result)-'passwd' ELSE to_jsonb(result) END),'null'::jsonb)::text FROM public.\"{functionName}\"({string.Join(',', calls)}) AS result LIMIT 500";
+            var result = await RelationalStore.Query(c, tx, sql, ct, values.ToArray());
+
+            // El panel ejecuta funciones dentro de una transacción de demostración y revierte sus escrituras.
+            await tx.RollbackAsync(ct);
+            return result;
+        }
+        catch
+        {
+            if (tx.Connection != null)
+                await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
     }
 
     [HttpGet("queries")]

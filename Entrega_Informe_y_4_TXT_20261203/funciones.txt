@@ -1,0 +1,2295 @@
+
+
+
+CREATE OR REPLACE FUNCTION fn_dv_rut(p_cuerpo TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql IMMUTABLE
+AS $func$
+DECLARE v_suma INT := 0; v_factor INT := 2; v_i INT; v_dv INT;
+BEGIN
+    IF p_cuerpo IS NULL OR p_cuerpo !~ '^[0-9]{1,8}$' OR p_cuerpo::BIGINT = 0 THEN
+        RAISE EXCEPTION 'Cuerpo de RUN/RUT invalido: %', p_cuerpo;
+    END IF;
+    FOR v_i IN REVERSE length(p_cuerpo)..1 LOOP
+        v_suma := v_suma + substring(p_cuerpo,v_i,1)::INT * v_factor;
+        v_factor := CASE WHEN v_factor = 7 THEN 2 ELSE v_factor + 1 END;
+    END LOOP;
+    v_dv := 11 - v_suma % 11;
+    RETURN CASE v_dv WHEN 11 THEN '0' WHEN 10 THEN 'K' ELSE v_dv::TEXT END;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_rut_desde_numero(p_numero BIGINT)
+RETURNS VARCHAR
+LANGUAGE sql IMMUTABLE
+AS $func$
+SELECT (p_numero::TEXT || '-' || fn_dv_rut(p_numero::TEXT))::VARCHAR
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_rut_valido(p_rut TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql IMMUTABLE
+AS $func$
+BEGIN
+    IF p_rut IS NULL OR p_rut !~ '^[0-9]{1,8}-[0-9K]$' THEN RETURN FALSE; END IF;
+    RETURN split_part(p_rut,'-',2) = fn_dv_rut(split_part(p_rut,'-',1));
+EXCEPTION WHEN OTHERS THEN RETURN FALSE;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_correo_valido(p_correo TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql IMMUTABLE
+AS $func$
+SELECT COALESCE(p_correo ~ '^[A-Za-z0-9.!#$%&''*+/=?^_`{|}~-]+@([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$', FALSE)
+    AND p_correo NOT LIKE '.%' AND p_correo NOT LIKE '%..%' AND p_correo NOT LIKE '%.@%'
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_categoria_raiz(p_categoria INT)
+RETURNS INT
+LANGUAGE sql STABLE
+AS $func$
+WITH RECURSIVE padres AS (
+    SELECT c.ID,c.Categoria_id,ARRAY[c.ID] AS ruta FROM Categoria c WHERE c.ID=p_categoria
+    UNION ALL
+    SELECT c.ID,c.Categoria_id,p.ruta || c.ID FROM Categoria c JOIN padres p ON c.ID=p.Categoria_id
+    WHERE NOT c.ID=ANY(p.ruta)
+)
+SELECT p.ID FROM padres p WHERE p.Categoria_id IS NULL
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_categorias_descendientes(p_categoria INT)
+RETURNS TABLE(categoria_id INT)
+LANGUAGE sql STABLE
+AS $func$
+WITH RECURSIVE hijos AS (
+    SELECT c.ID,ARRAY[c.ID] AS ruta FROM Categoria c WHERE c.ID=p_categoria
+    UNION ALL
+    SELECT c.ID,h.ruta || c.ID FROM Categoria c JOIN hijos h ON c.Categoria_id=h.ID
+    WHERE NOT c.ID=ANY(h.ruta)
+)
+SELECT h.ID FROM hijos h
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_region(
+    p_id INTEGER,
+    p_nombre VARCHAR(100),
+    p_superficie INTEGER
+)
+RETURNS SETOF public.region
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.region (id, nombre, superficie)
+    VALUES (p_id, p_nombre, p_superficie) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_region(
+    p_clave_id INTEGER,
+    p_nombre VARCHAR(100),
+    p_superficie INTEGER
+)
+RETURNS SETOF public.region
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.region AS t
+    SET nombre = p_nombre,
+        superficie = p_superficie
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_region(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.region
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.region AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_provincia(
+    p_id INTEGER,
+    p_nombre VARCHAR(100),
+    p_superficie INTEGER,
+    p_region_id INTEGER
+)
+RETURNS SETOF public.provincia
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.provincia (id, nombre, superficie, region_id)
+    VALUES (p_id, p_nombre, p_superficie, p_region_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_provincia(
+    p_clave_id INTEGER,
+    p_nombre VARCHAR(100),
+    p_superficie INTEGER,
+    p_region_id INTEGER
+)
+RETURNS SETOF public.provincia
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.provincia AS t
+    SET nombre = p_nombre,
+        superficie = p_superficie,
+        region_id = p_region_id
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_provincia(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.provincia
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.provincia AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_comuna(
+    p_id INTEGER,
+    p_nombre VARCHAR(100),
+    p_superficie INTEGER,
+    p_provincia_id INTEGER
+)
+RETURNS SETOF public.comuna
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.comuna (id, nombre, superficie, provincia_id)
+    VALUES (p_id, p_nombre, p_superficie, p_provincia_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_comuna(
+    p_clave_id INTEGER,
+    p_nombre VARCHAR(100),
+    p_superficie INTEGER,
+    p_provincia_id INTEGER
+)
+RETURNS SETOF public.comuna
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.comuna AS t
+    SET nombre = p_nombre,
+        superficie = p_superficie,
+        provincia_id = p_provincia_id
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_comuna(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.comuna
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.comuna AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_empresa(
+    p_rut VARCHAR(12),
+    p_nombre VARCHAR(30),
+    p_giro VARCHAR(30)
+)
+RETURNS SETOF public.empresa
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.empresa (rut, nombre, giro)
+    VALUES (p_rut, p_nombre, p_giro) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_empresa(
+    p_clave_rut VARCHAR(12),
+    p_nombre VARCHAR(30),
+    p_giro VARCHAR(30)
+)
+RETURNS SETOF public.empresa
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.empresa AS t
+    SET nombre = p_nombre,
+        giro = p_giro
+    WHERE t.rut = p_clave_rut RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_empresa(
+    p_clave_rut VARCHAR(12)
+)
+RETURNS SETOF public.empresa
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.empresa AS t
+    WHERE t.rut = p_clave_rut RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_cliente(
+    p_run VARCHAR(10),
+    p_nombre VARCHAR(30),
+    p_apellido VARCHAR(30),
+    p_fechanac DATE,
+    p_passwd CHAR(32)
+)
+RETURNS SETOF public.cliente
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.cliente (run, nombre, apellido, fechanac, passwd)
+    VALUES (p_run, p_nombre, p_apellido, p_fechanac, p_passwd) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_cliente(
+    p_clave_run VARCHAR(10),
+    p_nombre VARCHAR(30),
+    p_apellido VARCHAR(30),
+    p_fechanac DATE,
+    p_passwd CHAR(32)
+)
+RETURNS SETOF public.cliente
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.cliente AS t
+    SET nombre = p_nombre,
+        apellido = p_apellido,
+        fechanac = p_fechanac,
+        passwd = p_passwd
+    WHERE t.run = p_clave_run RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_cliente(
+    p_clave_run VARCHAR(10)
+)
+RETURNS SETOF public.cliente
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.cliente AS t
+    WHERE t.run = p_clave_run RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_emprendedor(
+    p_run VARCHAR(10),
+    p_nombre VARCHAR(30),
+    p_apellido VARCHAR(30),
+    p_fechanac DATE,
+    p_passwd CHAR(32),
+    p_web VARCHAR(50),
+    p_empresa_id VARCHAR(12)
+)
+RETURNS SETOF public.emprendedor
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.emprendedor (run, nombre, apellido, fechanac, passwd, web, empresa_id)
+    VALUES (p_run, p_nombre, p_apellido, p_fechanac, p_passwd, p_web, p_empresa_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_emprendedor(
+    p_clave_run VARCHAR(10),
+    p_nombre VARCHAR(30),
+    p_apellido VARCHAR(30),
+    p_fechanac DATE,
+    p_passwd CHAR(32),
+    p_web VARCHAR(50),
+    p_empresa_id VARCHAR(12)
+)
+RETURNS SETOF public.emprendedor
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.emprendedor AS t
+    SET nombre = p_nombre,
+        apellido = p_apellido,
+        fechanac = p_fechanac,
+        passwd = p_passwd,
+        web = p_web,
+        empresa_id = p_empresa_id
+    WHERE t.run = p_clave_run RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_emprendedor(
+    p_clave_run VARCHAR(10)
+)
+RETURNS SETOF public.emprendedor
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.emprendedor AS t
+    WHERE t.run = p_clave_run RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_direccion(
+    p_cpostal INTEGER,
+    p_calle VARCHAR(30),
+    p_numero INTEGER,
+    p_pasaje VARCHAR(30),
+    p_sector VARCHAR(30),
+    p_comuna_id INTEGER,
+    p_emprendedor_id VARCHAR(10),
+    p_empresa_id VARCHAR(12)
+)
+RETURNS SETOF public.direccion
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.direccion (cpostal, calle, numero, pasaje, sector, comuna_id, emprendedor_id, empresa_id)
+    VALUES (p_cpostal, p_calle, p_numero, p_pasaje, p_sector, p_comuna_id, p_emprendedor_id, p_empresa_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_direccion(
+    p_clave_cpostal INTEGER,
+    p_calle VARCHAR(30),
+    p_numero INTEGER,
+    p_pasaje VARCHAR(30),
+    p_sector VARCHAR(30),
+    p_comuna_id INTEGER,
+    p_emprendedor_id VARCHAR(10),
+    p_empresa_id VARCHAR(12)
+)
+RETURNS SETOF public.direccion
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.direccion AS t
+    SET calle = p_calle,
+        numero = p_numero,
+        pasaje = p_pasaje,
+        sector = p_sector,
+        comuna_id = p_comuna_id,
+        emprendedor_id = p_emprendedor_id,
+        empresa_id = p_empresa_id
+    WHERE t.cpostal = p_clave_cpostal RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_direccion(
+    p_clave_cpostal INTEGER
+)
+RETURNS SETOF public.direccion
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.direccion AS t
+    WHERE t.cpostal = p_clave_cpostal RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_envio(
+    p_seguimiento INTEGER,
+    p_fechasalida DATE,
+    p_fechallegada DATE,
+    p_empresa VARCHAR(30),
+    p_valor INTEGER,
+    p_peso DECIMAL(4,1),
+    p_altura DECIMAL(4,1),
+    p_ancho DECIMAL(4,1),
+    p_fondo DECIMAL(4,1),
+    p_direccion_id INTEGER
+)
+RETURNS SETOF public.envio
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.envio (seguimiento, fechasalida, fechallegada, empresa, valor, peso, altura, ancho, fondo, direccion_id)
+    VALUES (p_seguimiento, p_fechasalida, p_fechallegada, p_empresa, p_valor, p_peso, p_altura, p_ancho, p_fondo, p_direccion_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_envio(
+    p_clave_seguimiento INTEGER,
+    p_fechasalida DATE,
+    p_fechallegada DATE,
+    p_empresa VARCHAR(30),
+    p_valor INTEGER,
+    p_peso DECIMAL(4,1),
+    p_altura DECIMAL(4,1),
+    p_ancho DECIMAL(4,1),
+    p_fondo DECIMAL(4,1),
+    p_direccion_id INTEGER
+)
+RETURNS SETOF public.envio
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.envio AS t
+    SET fechasalida = p_fechasalida,
+        fechallegada = p_fechallegada,
+        empresa = p_empresa,
+        valor = p_valor,
+        peso = p_peso,
+        altura = p_altura,
+        ancho = p_ancho,
+        fondo = p_fondo,
+        direccion_id = p_direccion_id
+    WHERE t.seguimiento = p_clave_seguimiento RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_envio(
+    p_clave_seguimiento INTEGER
+)
+RETURNS SETOF public.envio
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.envio AS t
+    WHERE t.seguimiento = p_clave_seguimiento RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_venta(
+    p_id INTEGER,
+    p_valorbruto INTEGER,
+    p_iva DECIMAL(5,2),
+    p_descuento INTEGER,
+    p_total INTEGER,
+    p_despacho BOOLEAN,
+    p_descripcion TEXT,
+    p_envio_id INTEGER,
+    p_estado VARCHAR(30)
+)
+RETURNS SETOF public.venta
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.venta (id, valorbruto, iva, descuento, total, despacho, descripcion, envio_id, estado)
+    VALUES (p_id, p_valorbruto, p_iva, p_descuento, p_total, p_despacho, p_descripcion, p_envio_id, p_estado) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_venta(
+    p_clave_id INTEGER,
+    p_valorbruto INTEGER,
+    p_iva DECIMAL(5,2),
+    p_descuento INTEGER,
+    p_total INTEGER,
+    p_despacho BOOLEAN,
+    p_descripcion TEXT,
+    p_envio_id INTEGER,
+    p_estado VARCHAR(30)
+)
+RETURNS SETOF public.venta
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.venta AS t
+    SET valorbruto = p_valorbruto,
+        iva = p_iva,
+        descuento = p_descuento,
+        total = p_total,
+        despacho = p_despacho,
+        descripcion = p_descripcion,
+        envio_id = p_envio_id,
+        estado = p_estado
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_venta(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.venta
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.venta AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_telefono(
+    p_telefono INTEGER,
+    p_cliente_id VARCHAR(10),
+    p_emprendedor_id VARCHAR(10),
+    p_empresa_id VARCHAR(12)
+)
+RETURNS SETOF public.telefono
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.telefono (telefono, cliente_id, emprendedor_id, empresa_id)
+    VALUES (p_telefono, p_cliente_id, p_emprendedor_id, p_empresa_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_telefono(
+    p_clave_telefono INTEGER,
+    p_cliente_id VARCHAR(10),
+    p_emprendedor_id VARCHAR(10),
+    p_empresa_id VARCHAR(12)
+)
+RETURNS SETOF public.telefono
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.telefono AS t
+    SET cliente_id = p_cliente_id,
+        emprendedor_id = p_emprendedor_id,
+        empresa_id = p_empresa_id
+    WHERE t.telefono = p_clave_telefono RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_telefono(
+    p_clave_telefono INTEGER
+)
+RETURNS SETOF public.telefono
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.telefono AS t
+    WHERE t.telefono = p_clave_telefono RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_correo(
+    p_correo VARCHAR(255),
+    p_cliente_id VARCHAR(10),
+    p_emprendedor_id VARCHAR(10),
+    p_empresa_id VARCHAR(12)
+)
+RETURNS SETOF public.correo
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.correo (correo, cliente_id, emprendedor_id, empresa_id)
+    VALUES (p_correo, p_cliente_id, p_emprendedor_id, p_empresa_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_correo(
+    p_clave_correo VARCHAR(255),
+    p_cliente_id VARCHAR(10),
+    p_emprendedor_id VARCHAR(10),
+    p_empresa_id VARCHAR(12)
+)
+RETURNS SETOF public.correo
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.correo AS t
+    SET cliente_id = p_cliente_id,
+        emprendedor_id = p_emprendedor_id,
+        empresa_id = p_empresa_id
+    WHERE t.correo = p_clave_correo RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_correo(
+    p_clave_correo VARCHAR(255)
+)
+RETURNS SETOF public.correo
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.correo AS t
+    WHERE t.correo = p_clave_correo RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_mediopago(
+    p_id INTEGER,
+    p_tipo VARCHAR(30),
+    p_marca VARCHAR(30),
+    p_digitos INTEGER
+)
+RETURNS SETOF public.mediopago
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.mediopago (id, tipo, marca, digitos)
+    VALUES (p_id, p_tipo, p_marca, p_digitos) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_mediopago(
+    p_clave_id INTEGER,
+    p_tipo VARCHAR(30),
+    p_marca VARCHAR(30),
+    p_digitos INTEGER
+)
+RETURNS SETOF public.mediopago
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.mediopago AS t
+    SET tipo = p_tipo,
+        marca = p_marca,
+        digitos = p_digitos
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_mediopago(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.mediopago
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.mediopago AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_categoria(
+    p_id INTEGER,
+    p_nombre VARCHAR(100),
+    p_categoria_id INTEGER
+)
+RETURNS SETOF public.categoria
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.categoria (id, nombre, categoria_id)
+    VALUES (p_id, p_nombre, p_categoria_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_categoria(
+    p_clave_id INTEGER,
+    p_nombre VARCHAR(100),
+    p_categoria_id INTEGER
+)
+RETURNS SETOF public.categoria
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.categoria AS t
+    SET nombre = p_nombre,
+        categoria_id = p_categoria_id
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_categoria(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.categoria
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.categoria AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_producto(
+    p_id INTEGER,
+    p_nombre VARCHAR(50),
+    p_restriccion VARCHAR(30),
+    p_descripcion TEXT,
+    p_categoria_id INTEGER
+)
+RETURNS SETOF public.producto
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.producto (id, nombre, restriccion, descripcion, categoria_id)
+    VALUES (p_id, p_nombre, p_restriccion, p_descripcion, p_categoria_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_producto(
+    p_clave_id INTEGER,
+    p_nombre VARCHAR(50),
+    p_restriccion VARCHAR(30),
+    p_descripcion TEXT,
+    p_categoria_id INTEGER
+)
+RETURNS SETOF public.producto
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.producto AS t
+    SET nombre = p_nombre,
+        restriccion = p_restriccion,
+        descripcion = p_descripcion,
+        categoria_id = p_categoria_id
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_producto(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.producto
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.producto AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_servicio(
+    p_id INTEGER,
+    p_nombre VARCHAR(50),
+    p_restriccion VARCHAR(30),
+    p_duracion TIMESTAMP,
+    p_precio INTEGER,
+    p_descripcion TEXT,
+    p_categoria_id INTEGER
+)
+RETURNS SETOF public.servicio
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.servicio (id, nombre, restriccion, duracion, precio, descripcion, categoria_id)
+    VALUES (p_id, p_nombre, p_restriccion, p_duracion, p_precio, p_descripcion, p_categoria_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_servicio(
+    p_clave_id INTEGER,
+    p_nombre VARCHAR(50),
+    p_restriccion VARCHAR(30),
+    p_duracion TIMESTAMP,
+    p_precio INTEGER,
+    p_descripcion TEXT,
+    p_categoria_id INTEGER
+)
+RETURNS SETOF public.servicio
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.servicio AS t
+    SET nombre = p_nombre,
+        restriccion = p_restriccion,
+        duracion = p_duracion,
+        precio = p_precio,
+        descripcion = p_descripcion,
+        categoria_id = p_categoria_id
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_servicio(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.servicio
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.servicio AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_caracteristicas(
+    p_id INTEGER,
+    p_peso DECIMAL(4,2),
+    p_color VARCHAR(30),
+    p_marca VARCHAR(30),
+    p_material VARCHAR(30),
+    p_medidas VARCHAR(30),
+    p_talla VARCHAR(30)
+)
+RETURNS SETOF public.caracteristicas
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.caracteristicas (id, peso, color, marca, material, medidas, talla)
+    VALUES (p_id, p_peso, p_color, p_marca, p_material, p_medidas, p_talla) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_caracteristicas(
+    p_clave_id INTEGER,
+    p_peso DECIMAL(4,2),
+    p_color VARCHAR(30),
+    p_marca VARCHAR(30),
+    p_material VARCHAR(30),
+    p_medidas VARCHAR(30),
+    p_talla VARCHAR(30)
+)
+RETURNS SETOF public.caracteristicas
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.caracteristicas AS t
+    SET peso = p_peso,
+        color = p_color,
+        marca = p_marca,
+        material = p_material,
+        medidas = p_medidas,
+        talla = p_talla
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_caracteristicas(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.caracteristicas
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.caracteristicas AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_oferta(
+    p_id INTEGER,
+    p_precio INTEGER
+)
+RETURNS SETOF public.oferta
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.oferta (id, precio)
+    VALUES (p_id, p_precio) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_oferta(
+    p_clave_id INTEGER,
+    p_precio INTEGER
+)
+RETURNS SETOF public.oferta
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.oferta AS t
+    SET precio = p_precio
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_oferta(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.oferta
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.oferta AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_preguntas(
+    p_id INTEGER,
+    p_texto TEXT,
+    p_tiempo TIMESTAMP
+)
+RETURNS SETOF public.preguntas
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.preguntas (id, texto, tiempo)
+    VALUES (p_id, p_texto, p_tiempo) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_preguntas(
+    p_clave_id INTEGER,
+    p_texto TEXT,
+    p_tiempo TIMESTAMP
+)
+RETURNS SETOF public.preguntas
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.preguntas AS t
+    SET texto = p_texto,
+        tiempo = p_tiempo
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_preguntas(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.preguntas
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.preguntas AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_mesajeria(
+    p_id INTEGER,
+    p_texto TEXT,
+    p_tiempo TIMESTAMP
+)
+RETURNS SETOF public.mesajeria
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.mesajeria (id, texto, tiempo)
+    VALUES (p_id, p_texto, p_tiempo) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_mesajeria(
+    p_clave_id INTEGER,
+    p_texto TEXT,
+    p_tiempo TIMESTAMP
+)
+RETURNS SETOF public.mesajeria
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.mesajeria AS t
+    SET texto = p_texto,
+        tiempo = p_tiempo
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_mesajeria(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.mesajeria
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.mesajeria AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_calificacion(
+    p_id INTEGER,
+    p_puntaje INTEGER,
+    p_comentario TEXT
+)
+RETURNS SETOF public.calificacion
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.calificacion (id, puntaje, comentario)
+    VALUES (p_id, p_puntaje, p_comentario) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_calificacion(
+    p_clave_id INTEGER,
+    p_puntaje INTEGER,
+    p_comentario TEXT
+)
+RETURNS SETOF public.calificacion
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.calificacion AS t
+    SET puntaje = p_puntaje,
+        comentario = p_comentario
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_calificacion(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.calificacion
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.calificacion AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_devolucion(
+    p_id INTEGER,
+    p_valor INTEGER,
+    p_medio TEXT
+)
+RETURNS SETOF public.devolucion
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.devolucion (id, valor, medio)
+    VALUES (p_id, p_valor, p_medio) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_devolucion(
+    p_clave_id INTEGER,
+    p_valor INTEGER,
+    p_medio TEXT
+)
+RETURNS SETOF public.devolucion
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.devolucion AS t
+    SET valor = p_valor,
+        medio = p_medio
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_devolucion(
+    p_clave_id INTEGER
+)
+RETURNS SETOF public.devolucion
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.devolucion AS t
+    WHERE t.id = p_clave_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_vender(
+    p_venta_id INTEGER,
+    p_mediopago_id INTEGER,
+    p_fecha DATE
+)
+RETURNS SETOF public.vender
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.vender (venta_id, mediopago_id, fecha)
+    VALUES (p_venta_id, p_mediopago_id, p_fecha) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_vender(
+    p_clave_venta_id INTEGER,
+    p_clave_mediopago_id INTEGER,
+    p_fecha DATE
+)
+RETURNS SETOF public.vender
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.vender AS t
+    SET fecha = p_fecha
+    WHERE t.venta_id = p_clave_venta_id AND t.mediopago_id = p_clave_mediopago_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_vender(
+    p_clave_venta_id INTEGER,
+    p_clave_mediopago_id INTEGER
+)
+RETURNS SETOF public.vender
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.vender AS t
+    WHERE t.venta_id = p_clave_venta_id AND t.mediopago_id = p_clave_mediopago_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_poseer(
+    p_caracteristicas_id INTEGER,
+    p_producto_id INTEGER,
+    p_precio INTEGER
+)
+RETURNS SETOF public.poseer
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.poseer (caracteristicas_id, producto_id, precio)
+    VALUES (p_caracteristicas_id, p_producto_id, p_precio) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_poseer(
+    p_clave_caracteristicas_id INTEGER,
+    p_clave_producto_id INTEGER,
+    p_precio INTEGER
+)
+RETURNS SETOF public.poseer
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.poseer AS t
+    SET precio = p_precio
+    WHERE t.caracteristicas_id = p_clave_caracteristicas_id AND t.producto_id = p_clave_producto_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_poseer(
+    p_clave_caracteristicas_id INTEGER,
+    p_clave_producto_id INTEGER
+)
+RETURNS SETOF public.poseer
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.poseer AS t
+    WHERE t.caracteristicas_id = p_clave_caracteristicas_id AND t.producto_id = p_clave_producto_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_ofertarp(
+    p_producto_id INTEGER,
+    p_oferta_id INTEGER,
+    p_fechainicio DATE,
+    p_fechafin DATE
+)
+RETURNS SETOF public.ofertarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.ofertarp (producto_id, oferta_id, fechainicio, fechafin)
+    VALUES (p_producto_id, p_oferta_id, p_fechainicio, p_fechafin) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_ofertarp(
+    p_clave_producto_id INTEGER,
+    p_clave_oferta_id INTEGER,
+    p_fechainicio DATE,
+    p_fechafin DATE
+)
+RETURNS SETOF public.ofertarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.ofertarp AS t
+    SET fechainicio = p_fechainicio,
+        fechafin = p_fechafin
+    WHERE t.producto_id = p_clave_producto_id AND t.oferta_id = p_clave_oferta_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_ofertarp(
+    p_clave_producto_id INTEGER,
+    p_clave_oferta_id INTEGER
+)
+RETURNS SETOF public.ofertarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.ofertarp AS t
+    WHERE t.producto_id = p_clave_producto_id AND t.oferta_id = p_clave_oferta_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_ofertars(
+    p_servicio_id INTEGER,
+    p_oferta_id INTEGER,
+    p_fechainicio DATE,
+    p_fechafin DATE
+)
+RETURNS SETOF public.ofertars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.ofertars (servicio_id, oferta_id, fechainicio, fechafin)
+    VALUES (p_servicio_id, p_oferta_id, p_fechainicio, p_fechafin) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_ofertars(
+    p_clave_servicio_id INTEGER,
+    p_clave_oferta_id INTEGER,
+    p_fechainicio DATE,
+    p_fechafin DATE
+)
+RETURNS SETOF public.ofertars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.ofertars AS t
+    SET fechainicio = p_fechainicio,
+        fechafin = p_fechafin
+    WHERE t.servicio_id = p_clave_servicio_id AND t.oferta_id = p_clave_oferta_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_ofertars(
+    p_clave_servicio_id INTEGER,
+    p_clave_oferta_id INTEGER
+)
+RETURNS SETOF public.ofertars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.ofertars AS t
+    WHERE t.servicio_id = p_clave_servicio_id AND t.oferta_id = p_clave_oferta_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_comprarp(
+    p_producto_id INTEGER,
+    p_venta_id INTEGER,
+    p_cliente_id VARCHAR(10)
+)
+RETURNS SETOF public.comprarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.comprarp (producto_id, venta_id, cliente_id)
+    VALUES (p_producto_id, p_venta_id, p_cliente_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_comprarp(
+    p_clave_producto_id INTEGER,
+    p_clave_venta_id INTEGER,
+    p_clave_cliente_id VARCHAR(10),
+    p_producto_id INTEGER,
+    p_venta_id INTEGER,
+    p_cliente_id VARCHAR(10)
+)
+RETURNS SETOF public.comprarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.comprarp AS t
+    SET producto_id = p_producto_id,
+        venta_id = p_venta_id,
+        cliente_id = p_cliente_id
+    WHERE t.producto_id = p_clave_producto_id AND t.venta_id = p_clave_venta_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_comprarp(
+    p_clave_producto_id INTEGER,
+    p_clave_venta_id INTEGER,
+    p_clave_cliente_id VARCHAR(10)
+)
+RETURNS SETOF public.comprarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.comprarp AS t
+    WHERE t.producto_id = p_clave_producto_id AND t.venta_id = p_clave_venta_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_comprars(
+    p_servicio_id INTEGER,
+    p_venta_id INTEGER,
+    p_cliente_id VARCHAR(10)
+)
+RETURNS SETOF public.comprars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.comprars (servicio_id, venta_id, cliente_id)
+    VALUES (p_servicio_id, p_venta_id, p_cliente_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_comprars(
+    p_clave_servicio_id INTEGER,
+    p_clave_venta_id INTEGER,
+    p_clave_cliente_id VARCHAR(10),
+    p_servicio_id INTEGER,
+    p_venta_id INTEGER,
+    p_cliente_id VARCHAR(10)
+)
+RETURNS SETOF public.comprars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.comprars AS t
+    SET servicio_id = p_servicio_id,
+        venta_id = p_venta_id,
+        cliente_id = p_cliente_id
+    WHERE t.servicio_id = p_clave_servicio_id AND t.venta_id = p_clave_venta_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_comprars(
+    p_clave_servicio_id INTEGER,
+    p_clave_venta_id INTEGER,
+    p_clave_cliente_id VARCHAR(10)
+)
+RETURNS SETOF public.comprars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.comprars AS t
+    WHERE t.servicio_id = p_clave_servicio_id AND t.venta_id = p_clave_venta_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_preguntarp(
+    p_pregunta_id INTEGER,
+    p_producto_id INTEGER,
+    p_emprendedor_id VARCHAR(10),
+    p_cliente_id VARCHAR(10),
+    p_fecha TIMESTAMP
+)
+RETURNS SETOF public.preguntarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.preguntarp (pregunta_id, producto_id, emprendedor_id, cliente_id, fecha)
+    VALUES (p_pregunta_id, p_producto_id, p_emprendedor_id, p_cliente_id, p_fecha) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_preguntarp(
+    p_clave_pregunta_id INTEGER,
+    p_clave_producto_id INTEGER,
+    p_clave_emprendedor_id VARCHAR(10),
+    p_clave_cliente_id VARCHAR(10),
+    p_fecha TIMESTAMP
+)
+RETURNS SETOF public.preguntarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.preguntarp AS t
+    SET fecha = p_fecha
+    WHERE t.pregunta_id = p_clave_pregunta_id AND t.producto_id = p_clave_producto_id AND t.emprendedor_id = p_clave_emprendedor_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_preguntarp(
+    p_clave_pregunta_id INTEGER,
+    p_clave_producto_id INTEGER,
+    p_clave_emprendedor_id VARCHAR(10),
+    p_clave_cliente_id VARCHAR(10)
+)
+RETURNS SETOF public.preguntarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.preguntarp AS t
+    WHERE t.pregunta_id = p_clave_pregunta_id AND t.producto_id = p_clave_producto_id AND t.emprendedor_id = p_clave_emprendedor_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_comunicarp(
+    p_producto_id INTEGER,
+    p_mensaje_id INTEGER,
+    p_cliente_id VARCHAR(10),
+    p_emprendedor_id VARCHAR(10),
+    p_fecha TIMESTAMP
+)
+RETURNS SETOF public.comunicarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.comunicarp (producto_id, mensaje_id, cliente_id, emprendedor_id, fecha)
+    VALUES (p_producto_id, p_mensaje_id, p_cliente_id, p_emprendedor_id, p_fecha) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_comunicarp(
+    p_clave_producto_id INTEGER,
+    p_clave_mensaje_id INTEGER,
+    p_clave_cliente_id VARCHAR(10),
+    p_clave_emprendedor_id VARCHAR(10),
+    p_fecha TIMESTAMP
+)
+RETURNS SETOF public.comunicarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.comunicarp AS t
+    SET fecha = p_fecha
+    WHERE t.producto_id = p_clave_producto_id AND t.mensaje_id = p_clave_mensaje_id AND t.cliente_id = p_clave_cliente_id AND t.emprendedor_id = p_clave_emprendedor_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_comunicarp(
+    p_clave_producto_id INTEGER,
+    p_clave_mensaje_id INTEGER,
+    p_clave_cliente_id VARCHAR(10),
+    p_clave_emprendedor_id VARCHAR(10)
+)
+RETURNS SETOF public.comunicarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.comunicarp AS t
+    WHERE t.producto_id = p_clave_producto_id AND t.mensaje_id = p_clave_mensaje_id AND t.cliente_id = p_clave_cliente_id AND t.emprendedor_id = p_clave_emprendedor_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_calificarp(
+    p_producto_id INTEGER,
+    p_calificacion_id INTEGER,
+    p_cliente_id VARCHAR(10),
+    p_emprendedor_id VARCHAR(10),
+    p_fecha TIMESTAMP
+)
+RETURNS SETOF public.calificarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.calificarp (producto_id, calificacion_id, cliente_id, emprendedor_id, fecha)
+    VALUES (p_producto_id, p_calificacion_id, p_cliente_id, p_emprendedor_id, p_fecha) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_calificarp(
+    p_clave_producto_id INTEGER,
+    p_clave_calificacion_id INTEGER,
+    p_clave_cliente_id VARCHAR(10),
+    p_emprendedor_id VARCHAR(10),
+    p_fecha TIMESTAMP
+)
+RETURNS SETOF public.calificarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.calificarp AS t
+    SET emprendedor_id = p_emprendedor_id,
+        fecha = p_fecha
+    WHERE t.producto_id = p_clave_producto_id AND t.calificacion_id = p_clave_calificacion_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_calificarp(
+    p_clave_producto_id INTEGER,
+    p_clave_calificacion_id INTEGER,
+    p_clave_cliente_id VARCHAR(10)
+)
+RETURNS SETOF public.calificarp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.calificarp AS t
+    WHERE t.producto_id = p_clave_producto_id AND t.calificacion_id = p_clave_calificacion_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_preguntars(
+    p_pregunta_id INTEGER,
+    p_servicio_id INTEGER,
+    p_emprendedor_id VARCHAR(10),
+    p_cliente_id VARCHAR(10),
+    p_fecha TIMESTAMP
+)
+RETURNS SETOF public.preguntars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.preguntars (pregunta_id, servicio_id, emprendedor_id, cliente_id, fecha)
+    VALUES (p_pregunta_id, p_servicio_id, p_emprendedor_id, p_cliente_id, p_fecha) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_preguntars(
+    p_clave_pregunta_id INTEGER,
+    p_clave_servicio_id INTEGER,
+    p_clave_emprendedor_id VARCHAR(10),
+    p_clave_cliente_id VARCHAR(10),
+    p_fecha TIMESTAMP
+)
+RETURNS SETOF public.preguntars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.preguntars AS t
+    SET fecha = p_fecha
+    WHERE t.pregunta_id = p_clave_pregunta_id AND t.servicio_id = p_clave_servicio_id AND t.emprendedor_id = p_clave_emprendedor_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_preguntars(
+    p_clave_pregunta_id INTEGER,
+    p_clave_servicio_id INTEGER,
+    p_clave_emprendedor_id VARCHAR(10),
+    p_clave_cliente_id VARCHAR(10)
+)
+RETURNS SETOF public.preguntars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.preguntars AS t
+    WHERE t.pregunta_id = p_clave_pregunta_id AND t.servicio_id = p_clave_servicio_id AND t.emprendedor_id = p_clave_emprendedor_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_comunicars(
+    p_servicio_id INTEGER,
+    p_mensaje_id INTEGER,
+    p_cliente_id VARCHAR(10),
+    p_emprendedor_id VARCHAR(10),
+    p_fecha TIMESTAMP
+)
+RETURNS SETOF public.comunicars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.comunicars (servicio_id, mensaje_id, cliente_id, emprendedor_id, fecha)
+    VALUES (p_servicio_id, p_mensaje_id, p_cliente_id, p_emprendedor_id, p_fecha) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_comunicars(
+    p_clave_servicio_id INTEGER,
+    p_clave_mensaje_id INTEGER,
+    p_clave_cliente_id VARCHAR(10),
+    p_clave_emprendedor_id VARCHAR(10),
+    p_fecha TIMESTAMP
+)
+RETURNS SETOF public.comunicars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.comunicars AS t
+    SET fecha = p_fecha
+    WHERE t.servicio_id = p_clave_servicio_id AND t.mensaje_id = p_clave_mensaje_id AND t.cliente_id = p_clave_cliente_id AND t.emprendedor_id = p_clave_emprendedor_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_comunicars(
+    p_clave_servicio_id INTEGER,
+    p_clave_mensaje_id INTEGER,
+    p_clave_cliente_id VARCHAR(10),
+    p_clave_emprendedor_id VARCHAR(10)
+)
+RETURNS SETOF public.comunicars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.comunicars AS t
+    WHERE t.servicio_id = p_clave_servicio_id AND t.mensaje_id = p_clave_mensaje_id AND t.cliente_id = p_clave_cliente_id AND t.emprendedor_id = p_clave_emprendedor_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_calificars(
+    p_servicio_id INTEGER,
+    p_calificacion_id INTEGER,
+    p_cliente_id VARCHAR(10),
+    p_emprendedor_id VARCHAR(10),
+    p_fecha TIMESTAMP
+)
+RETURNS SETOF public.calificars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.calificars (servicio_id, calificacion_id, cliente_id, emprendedor_id, fecha)
+    VALUES (p_servicio_id, p_calificacion_id, p_cliente_id, p_emprendedor_id, p_fecha) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_calificars(
+    p_clave_servicio_id INTEGER,
+    p_clave_calificacion_id INTEGER,
+    p_clave_cliente_id VARCHAR(10),
+    p_emprendedor_id VARCHAR(10),
+    p_fecha TIMESTAMP
+)
+RETURNS SETOF public.calificars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.calificars AS t
+    SET emprendedor_id = p_emprendedor_id,
+        fecha = p_fecha
+    WHERE t.servicio_id = p_clave_servicio_id AND t.calificacion_id = p_clave_calificacion_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_calificars(
+    p_clave_servicio_id INTEGER,
+    p_clave_calificacion_id INTEGER,
+    p_clave_cliente_id VARCHAR(10)
+)
+RETURNS SETOF public.calificars
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.calificars AS t
+    WHERE t.servicio_id = p_clave_servicio_id AND t.calificacion_id = p_clave_calificacion_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_ofrecerp(
+    p_producto_id INTEGER,
+    p_emprendedor_id VARCHAR(10),
+    p_fechainicio DATE,
+    p_fechafin DATE,
+    p_stock INTEGER
+)
+RETURNS SETOF public.ofrecerp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.ofrecerp (producto_id, emprendedor_id, fechainicio, fechafin, stock)
+    VALUES (p_producto_id, p_emprendedor_id, p_fechainicio, p_fechafin, p_stock) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_ofrecerp(
+    p_clave_producto_id INTEGER,
+    p_clave_emprendedor_id VARCHAR(10),
+    p_fechainicio DATE,
+    p_fechafin DATE,
+    p_stock INTEGER
+)
+RETURNS SETOF public.ofrecerp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.ofrecerp AS t
+    SET fechainicio = p_fechainicio,
+        fechafin = p_fechafin,
+        stock = p_stock
+    WHERE t.producto_id = p_clave_producto_id AND t.emprendedor_id = p_clave_emprendedor_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_ofrecerp(
+    p_clave_producto_id INTEGER,
+    p_clave_emprendedor_id VARCHAR(10)
+)
+RETURNS SETOF public.ofrecerp
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.ofrecerp AS t
+    WHERE t.producto_id = p_clave_producto_id AND t.emprendedor_id = p_clave_emprendedor_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_ofrecers(
+    p_servicio_id INTEGER,
+    p_emprendedor_id VARCHAR(10),
+    p_fechainicio DATE,
+    p_fechafin DATE
+)
+RETURNS SETOF public.ofrecers
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.ofrecers (servicio_id, emprendedor_id, fechainicio, fechafin)
+    VALUES (p_servicio_id, p_emprendedor_id, p_fechainicio, p_fechafin) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_ofrecers(
+    p_clave_servicio_id INTEGER,
+    p_clave_emprendedor_id VARCHAR(10),
+    p_fechainicio DATE,
+    p_fechafin DATE
+)
+RETURNS SETOF public.ofrecers
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.ofrecers AS t
+    SET fechainicio = p_fechainicio,
+        fechafin = p_fechafin
+    WHERE t.servicio_id = p_clave_servicio_id AND t.emprendedor_id = p_clave_emprendedor_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_ofrecers(
+    p_clave_servicio_id INTEGER,
+    p_clave_emprendedor_id VARCHAR(10)
+)
+RETURNS SETOF public.ofrecers
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.ofrecers AS t
+    WHERE t.servicio_id = p_clave_servicio_id AND t.emprendedor_id = p_clave_emprendedor_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_registrar(
+    p_cliente_id VARCHAR(10),
+    p_direccion_id INTEGER
+)
+RETURNS SETOF public.registrar
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.registrar (cliente_id, direccion_id)
+    VALUES (p_cliente_id, p_direccion_id) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_registrar(
+    p_clave_cliente_id VARCHAR(10),
+    p_clave_direccion_id INTEGER,
+    p_cliente_id VARCHAR(10),
+    p_direccion_id INTEGER
+)
+RETURNS SETOF public.registrar
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.registrar AS t
+    SET cliente_id = p_cliente_id,
+        direccion_id = p_direccion_id
+    WHERE t.cliente_id = p_clave_cliente_id AND t.direccion_id = p_clave_direccion_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_registrar(
+    p_clave_cliente_id VARCHAR(10),
+    p_clave_direccion_id INTEGER
+)
+RETURNS SETOF public.registrar
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.registrar AS t
+    WHERE t.cliente_id = p_clave_cliente_id AND t.direccion_id = p_clave_direccion_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_desear(
+    p_producto_id INTEGER,
+    p_cliente_id VARCHAR(10),
+    p_lista VARCHAR(30)
+)
+RETURNS SETOF public.desear
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.desear (producto_id, cliente_id, lista)
+    VALUES (p_producto_id, p_cliente_id, p_lista) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_desear(
+    p_clave_producto_id INTEGER,
+    p_clave_cliente_id VARCHAR(10),
+    p_lista VARCHAR(30)
+)
+RETURNS SETOF public.desear
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.desear AS t
+    SET lista = p_lista
+    WHERE t.producto_id = p_clave_producto_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_desear(
+    p_clave_producto_id INTEGER,
+    p_clave_cliente_id VARCHAR(10)
+)
+RETURNS SETOF public.desear
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.desear AS t
+    WHERE t.producto_id = p_clave_producto_id AND t.cliente_id = p_clave_cliente_id RETURNING t.*;
+END;
+$func$;
+
+
+CREATE OR REPLACE FUNCTION fn_crud_insert_devolver(
+    p_venta_id INTEGER,
+    p_cliente_id VARCHAR(10),
+    p_devolucion_id INTEGER,
+    p_estado VARCHAR(30),
+    p_fecha DATE,
+    p_motivo TEXT
+)
+RETURNS SETOF public.devolver
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY INSERT INTO public.devolver (venta_id, cliente_id, devolucion_id, estado, fecha, motivo)
+    VALUES (p_venta_id, p_cliente_id, p_devolucion_id, p_estado, p_fecha, p_motivo) RETURNING *;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_update_devolver(
+    p_clave_venta_id INTEGER,
+    p_clave_devolucion_id INTEGER,
+    p_cliente_id VARCHAR(10),
+    p_estado VARCHAR(30),
+    p_fecha DATE,
+    p_motivo TEXT
+)
+RETURNS SETOF public.devolver
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY UPDATE public.devolver AS t
+    SET cliente_id = p_cliente_id,
+        estado = p_estado,
+        fecha = p_fecha,
+        motivo = p_motivo
+    WHERE t.venta_id = p_clave_venta_id AND t.devolucion_id = p_clave_devolucion_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION fn_crud_delete_devolver(
+    p_clave_venta_id INTEGER,
+    p_clave_devolucion_id INTEGER
+)
+RETURNS SETOF public.devolver
+LANGUAGE plpgsql VOLATILE AS $func$
+BEGIN
+    RETURN QUERY DELETE FROM public.devolver AS t
+    WHERE t.venta_id = p_clave_venta_id AND t.devolucion_id = p_clave_devolucion_id RETURNING t.*;
+END;
+$func$;
+
+CREATE OR REPLACE FUNCTION tg_region_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Superficie <= 0 THEN RAISE EXCEPTION 'Superficie debe ser positiva'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_provincia_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Superficie <= 0 THEN RAISE EXCEPTION 'Superficie debe ser positiva'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_comuna_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Superficie <= 0 THEN RAISE EXCEPTION 'Superficie debe ser positiva'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_cliente_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.FechaNac > CURRENT_DATE THEN RAISE EXCEPTION 'Fecha de nacimiento futura'; END IF;
+    IF NEW.Passwd !~ '^[0-9a-fA-F]{32}$' THEN RAISE EXCEPTION 'Passwd debe contener 32 dígitos hexadecimales'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_emprendedor_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.FechaNac > CURRENT_DATE THEN RAISE EXCEPTION 'Fecha de nacimiento futura'; END IF;
+    IF NEW.Passwd !~ '^[0-9a-fA-F]{32}$' THEN RAISE EXCEPTION 'Passwd debe contener 32 dígitos hexadecimales'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_direccion_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Numero <= 0 THEN RAISE EXCEPTION 'Numero debe ser positivo'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_envio_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.FechaLlegada < NEW.FechaSalida THEN RAISE EXCEPTION 'Llegada anterior a salida'; END IF;
+    IF NEW.Valor < 0 OR NEW.Peso <= 0 OR NEW.Altura <= 0 OR NEW.Ancho <= 0 OR NEW.Fondo <= 0 THEN RAISE EXCEPTION 'Importe o dimensiones inválidos'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_venta_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.ValorBruto < 0 OR NEW.IVA < 0 OR NEW.IVA > 100 OR NEW.Descuento < 0 OR NEW.Descuento > NEW.ValorBruto OR NEW.Total < 0 THEN RAISE EXCEPTION 'Importes inválidos'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_mediopago_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Digitos < 0 OR NEW.Digitos > 9999 THEN RAISE EXCEPTION 'Digitos fuera de rango'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_oferta_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Precio < 0 THEN RAISE EXCEPTION 'Precio negativo'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_servicio_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Precio < 0 THEN RAISE EXCEPTION 'Precio negativo'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_poseer_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Precio < 0 THEN RAISE EXCEPTION 'Precio negativo'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_caracteristicas_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Peso < 0 THEN RAISE EXCEPTION 'Peso negativo'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_calificacion_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Puntaje < 1 OR NEW.Puntaje > 5 THEN RAISE EXCEPTION 'Puntaje fuera del rango 1 a 5'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_devolucion_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Valor < 0 THEN RAISE EXCEPTION 'Valor negativo'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_correo_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Correo !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' THEN RAISE EXCEPTION 'Correo inválido'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_ofrecerp_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Stock < 0 THEN RAISE EXCEPTION 'Stock negativo'; END IF;
+    IF NEW.FechaFin < NEW.FechaInicio THEN RAISE EXCEPTION 'Periodo inválido'; END IF;
+    IF NEW.Stock < 10 THEN RAISE NOTICE 'Stock inferior a diez para producto %', NEW.Producto_id; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_ofrecers_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.FechaFin < NEW.FechaInicio THEN RAISE EXCEPTION 'Periodo inválido'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_ofertarp_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.FechaFin < NEW.FechaInicio THEN RAISE EXCEPTION 'Periodo inválido'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_ofertars_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.FechaFin < NEW.FechaInicio THEN RAISE EXCEPTION 'Periodo inválido'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_categoria_validar()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+    IF NEW.Categoria_id = NEW.ID OR EXISTS (
+        WITH RECURSIVE ancestros AS (
+            SELECT c.ID, c.Categoria_id FROM Categoria c WHERE c.ID = NEW.Categoria_id
+            UNION
+            SELECT c.ID, c.Categoria_id FROM Categoria c JOIN ancestros a ON c.ID = a.Categoria_id
+        ) SELECT 1 FROM ancestros WHERE ID = NEW.ID
+    ) THEN RAISE EXCEPTION 'La jerarquía no admite ciclos'; END IF;
+    RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_total_venta(p_venta INTEGER)
+RETURNS SETOF Venta LANGUAGE plpgsql AS $fn$
+BEGIN
+    RETURN QUERY UPDATE Venta v
+    SET Total = ROUND((v.ValorBruto - COALESCE(v.Descuento,0)) * (1 + v.IVA/100.0))::INTEGER
+        + COALESCE((SELECT e.Valor FROM Envio e WHERE e.Seguimiento=v.Envio_id),0)
+    WHERE v.ID = p_venta RETURNING v.*;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_clientes_producto(p_producto INTEGER)
+RETURNS SETOF Cliente LANGUAGE sql STABLE AS $fn$
+SELECT c.* FROM Cliente c WHERE EXISTS (
+    SELECT 1 FROM ComprarP cp WHERE cp.Cliente_id=c.RUN AND cp.Producto_id=p_producto
+);
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_clientes_servicio(p_servicio INTEGER)
+RETURNS SETOF Cliente LANGUAGE sql STABLE AS $fn$
+SELECT c.* FROM Cliente c WHERE EXISTS (
+    SELECT 1 FROM ComprarS cs WHERE cs.Cliente_id=c.RUN AND cs.Servicio_id=p_servicio
+);
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_inventario(p_emprendedor VARCHAR)
+RETURNS TABLE (Producto_id INTEGER, Nombre VARCHAR, Stock INTEGER)
+LANGUAGE sql STABLE AS $fn$
+SELECT p.ID,p.Nombre,o.Stock FROM OfrecerP o JOIN Producto p ON p.ID=o.Producto_id
+WHERE o.Emprendedor_id=p_emprendedor;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_rol_dual()
+RETURNS SETOF Cliente LANGUAGE sql STABLE AS $fn$
+SELECT c.* FROM Cliente c WHERE EXISTS (SELECT 1 FROM Emprendedor e WHERE e.RUN=c.RUN);
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_edades()
+RETURNS TABLE (RUN VARCHAR, Nombre VARCHAR, Edad INTEGER)
+LANGUAGE sql STABLE AS $fn$
+SELECT c.RUN,c.Nombre,EXTRACT(YEAR FROM age(CURRENT_DATE,c.FechaNac))::INTEGER FROM Cliente c;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_resenas(p_texto TEXT)
+RETURNS SETOF Calificacion LANGUAGE sql STABLE AS $fn$
+SELECT c.* FROM Calificacion c WHERE c.Comentario ILIKE '%' || p_texto || '%';
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_ofertas_producto(p_fecha DATE)
+RETURNS TABLE (Producto_id INTEGER, Nombre VARCHAR, Oferta_id INTEGER, Precio INTEGER)
+LANGUAGE sql STABLE AS $fn$
+SELECT p.ID,p.Nombre,o.ID,o.Precio FROM OfertarP r
+JOIN Producto p ON p.ID=r.Producto_id JOIN Oferta o ON o.ID=r.Oferta_id
+WHERE r.FechaInicio<=p_fecha AND (r.FechaFin IS NULL OR r.FechaFin>=p_fecha);
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_productos_juntos()
+RETURNS TABLE (Producto_a INTEGER, Producto_b INTEGER, Ventas BIGINT)
+LANGUAGE sql STABLE AS $fn$
+SELECT a.Producto_id,b.Producto_id,COUNT(DISTINCT a.Venta_id)
+FROM ComprarP a JOIN ComprarP b ON b.Venta_id=a.Venta_id AND b.Producto_id>a.Producto_id
+GROUP BY a.Producto_id,b.Producto_id;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_deseos_sin_compras()
+RETURNS SETOF Cliente LANGUAGE sql STABLE AS $fn$
+SELECT c.* FROM Cliente c
+WHERE EXISTS (SELECT 1 FROM Desear d WHERE d.Cliente_id=c.RUN)
+AND c.RUN NOT IN (SELECT Cliente_id FROM ComprarP UNION SELECT Cliente_id FROM ComprarS);
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_devoluciones(p_cliente VARCHAR)
+RETURNS SETOF Devolver LANGUAGE sql STABLE AS $fn$
+SELECT d.* FROM Devolver d WHERE d.Cliente_id=p_cliente;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_transito()
+RETURNS TABLE (Empresa VARCHAR, Dias_promedio NUMERIC)
+LANGUAGE sql STABLE AS $fn$
+SELECT e.Empresa,AVG(e.FechaLlegada-e.FechaSalida) FROM Envio e GROUP BY e.Empresa;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_jerarquia()
+RETURNS TABLE (ID INTEGER, Nombre VARCHAR, Nivel INTEGER)
+LANGUAGE sql STABLE AS $fn$
+WITH RECURSIVE arbol AS (
+ SELECT c.ID,c.Nombre,0 AS Nivel FROM Categoria c WHERE c.Categoria_id IS NULL
+ UNION ALL SELECT c.ID,c.Nombre,a.Nivel+1 FROM Categoria c JOIN arbol a ON c.Categoria_id=a.ID
+) SELECT * FROM arbol;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_precios_oferta(p_fecha DATE)
+RETURNS TABLE (Producto_id INTEGER, Caracteristicas_id INTEGER, PrecioOriginal INTEGER, PrecioOferta INTEGER)
+LANGUAGE sql STABLE AS $fn$
+SELECT p.Producto_id,p.Caracteristicas_id,p.Precio,o.Precio FROM Poseer p JOIN OfertarP r ON r.Producto_id=p.Producto_id JOIN Oferta o ON o.ID=r.Oferta_id WHERE r.FechaInicio<=p_fecha AND (r.FechaFin IS NULL OR r.FechaFin>=p_fecha);
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_historial_cliente()
+RETURNS TABLE (Cliente_id VARCHAR, Transacciones BIGINT, Total BIGINT)
+LANGUAGE sql STABLE AS $fn$
+WITH operaciones AS (SELECT Cliente_id,Venta_id FROM ComprarP UNION SELECT Cliente_id,Venta_id FROM ComprarS) SELECT o.Cliente_id,COUNT(*),SUM(v.Total)::BIGINT FROM operaciones o JOIN Venta v ON v.ID=o.Venta_id GROUP BY o.Cliente_id;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_factura(p_venta INTEGER)
+RETURNS TABLE (ID INTEGER, Base INTEGER, Descuento INTEGER, Neto INTEGER, IVA NUMERIC, Envio INTEGER, Calculado NUMERIC, Guardado INTEGER)
+LANGUAGE sql STABLE AS $fn$
+SELECT v.ID,v.ValorBruto,COALESCE(v.Descuento,0),v.ValorBruto-COALESCE(v.Descuento,0),ROUND((v.ValorBruto-COALESCE(v.Descuento,0))*v.IVA/100,0),COALESCE(e.Valor,0),ROUND((v.ValorBruto-COALESCE(v.Descuento,0))*(1+v.IVA/100),0)+COALESCE(e.Valor,0),v.Total FROM Venta v LEFT JOIN Envio e ON e.Seguimiento=v.Envio_id WHERE v.ID=p_venta;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_productos_bien_calificados(p_vendedor VARCHAR)
+RETURNS TABLE (Producto_id INTEGER, Nombre VARCHAR, Promedio NUMERIC)
+LANGUAGE sql STABLE AS $fn$
+SELECT p.ID,p.Nombre,AVG(c.Puntaje) FROM CalificarP r JOIN Calificacion c ON c.ID=r.Calificacion_id JOIN Producto p ON p.ID=r.Producto_id WHERE r.Emprendedor_id=p_vendedor GROUP BY p.ID,p.Nombre HAVING AVG(c.Puntaje)>=4;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_baja_calificacion()
+RETURNS TABLE (RUN VARCHAR, Promedio NUMERIC)
+LANGUAGE sql STABLE AS $fn$
+WITH todas AS (SELECT Emprendedor_id,Calificacion_id FROM CalificarP UNION SELECT Emprendedor_id,Calificacion_id FROM CalificarS) SELECT r.Emprendedor_id,AVG(c.Puntaje) FROM todas r JOIN Calificacion c ON c.ID=r.Calificacion_id GROUP BY r.Emprendedor_id HAVING AVG(c.Puntaje)<3;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_sin_calificacion_servicios(p_desde TIMESTAMP)
+RETURNS SETOF Emprendedor
+LANGUAGE sql STABLE AS $fn$
+SELECT e.* FROM Emprendedor e WHERE NOT EXISTS (SELECT 1 FROM CalificarS c WHERE c.Emprendedor_id=e.RUN AND c.Fecha>=p_desde);
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_clientes_calificadores()
+RETURNS TABLE (RUN VARCHAR, Cantidad BIGINT)
+LANGUAGE sql STABLE AS $fn$
+WITH todas AS (SELECT Cliente_id,Calificacion_id FROM CalificarP UNION SELECT Cliente_id,Calificacion_id FROM CalificarS) SELECT Cliente_id,COUNT(*) FROM todas GROUP BY Cliente_id HAVING COUNT(*)>10 ORDER BY COUNT(*) DESC;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_categorias_vacias(p_padre INTEGER DEFAULT NULL)
+RETURNS SETOF Categoria LANGUAGE sql STABLE AS $fn$
+SELECT c.* FROM Categoria c WHERE c.Categoria_id IS NOT DISTINCT FROM p_padre
+AND NOT EXISTS (SELECT 1 FROM Categoria h WHERE h.Categoria_id=c.ID)
+AND NOT EXISTS (SELECT 1 FROM Producto p WHERE p.Categoria_id=c.ID)
+AND NOT EXISTS (SELECT 1 FROM Servicio s WHERE s.Categoria_id=c.ID);
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_servicios_regiones()
+RETURNS TABLE (Servicio_id INTEGER, Regiones BIGINT)
+LANGUAGE sql STABLE AS $fn$
+SELECT o.Servicio_id,COUNT(DISTINCT p.Region_id) FROM OfrecerS o JOIN Direccion d ON d.Emprendedor_id=o.Emprendedor_id JOIN Comuna c ON c.ID=d.Comuna_id JOIN Provincia p ON p.ID=c.Provincia_id GROUP BY o.Servicio_id HAVING COUNT(DISTINCT p.Region_id)>1;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_capital_devuelto(p_anio INTEGER)
+RETURNS BIGINT
+LANGUAGE sql STABLE AS $fn$
+SELECT COALESCE(SUM(d.Valor),0)::BIGINT FROM Devolucion d WHERE EXISTS (SELECT 1 FROM Devolver r WHERE r.Devolucion_id=d.ID AND EXTRACT(YEAR FROM r.Fecha)=p_anio AND r.Estado='Aprobada');
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_deseos_oferta(p_fecha DATE)
+RETURNS TABLE (Cliente_id VARCHAR, Producto_id INTEGER, FechaFin DATE)
+LANGUAGE sql STABLE AS $fn$
+SELECT DISTINCT d.Cliente_id,d.Producto_id,o.FechaFin FROM Desear d JOIN OfertarP o ON o.Producto_id=d.Producto_id WHERE o.FechaInicio<=p_fecha AND o.FechaFin = p_fecha+1;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_colores_stock()
+RETURNS TABLE (Producto_id INTEGER, Colores BIGINT, Stock BIGINT)
+LANGUAGE sql STABLE AS $fn$
+WITH colores AS (SELECT p.Producto_id,COUNT(DISTINCT c.Color) AS n FROM Poseer p JOIN Caracteristicas c ON c.ID=p.Caracteristicas_id GROUP BY p.Producto_id), stocks AS (SELECT Producto_id,SUM(Stock)::BIGINT AS n FROM OfrecerP GROUP BY Producto_id) SELECT c.Producto_id,c.n,s.n FROM colores c JOIN stocks s USING (Producto_id) WHERE c.n>3 AND s.n>50;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_canceladas_transferencia()
+RETURNS SETOF Venta
+LANGUAGE sql STABLE AS $fn$
+SELECT v.* FROM Venta v WHERE v.Estado='Cancelada' AND EXISTS (SELECT 1 FROM Vender r JOIN MedioPago m ON m.ID=r.MedioPago_id WHERE r.Venta_id=v.ID AND m.Tipo='Transferencia');
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_conversion_deseos()
+RETURNS TABLE (Cliente_id VARCHAR, Producto_id INTEGER, Comprado BOOLEAN)
+LANGUAGE sql STABLE AS $fn$
+SELECT d.Cliente_id,d.Producto_id,EXISTS (SELECT 1 FROM ComprarP c WHERE c.Cliente_id=d.Cliente_id AND c.Producto_id=d.Producto_id) FROM Desear d;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_grupos_edad()
+RETURNS TABLE (Desde INTEGER, Cantidad BIGINT)
+LANGUAGE sql STABLE AS $fn$
+SELECT (EXTRACT(YEAR FROM age(CURRENT_DATE,c.FechaNac))::INTEGER/10)*10,COUNT(*) FROM Cliente c GROUP BY 1 ORDER BY 1;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_medios_marcas(p_marcas TEXT[])
+RETURNS SETOF MedioPago
+LANGUAGE sql STABLE AS $fn$
+SELECT m.* FROM MedioPago m WHERE m.Marca=ANY(p_marcas);
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_comision(p_venta INTEGER)
+RETURNS NUMERIC LANGUAGE sql STABLE AS $fn$
+SELECT ROUND(ValorBruto*0.05,2) FROM Venta WHERE ID=p_venta;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_empresas_superficie()
+RETURNS TABLE (Giro VARCHAR, Empresas BIGINT, Superficie BIGINT)
+LANGUAGE sql STABLE AS $fn$
+WITH ubicaciones AS (SELECT DISTINCT e.Giro,e.RUT,c.ID,c.Superficie FROM Empresa e JOIN Direccion d ON d.Empresa_id=e.RUT JOIN Comuna c ON c.ID=d.Comuna_id), empresas AS (SELECT Giro,COUNT(DISTINCT RUT) AS n FROM ubicaciones GROUP BY Giro), superficies AS (SELECT Giro,SUM(Superficie)::BIGINT AS n FROM (SELECT DISTINCT Giro,ID,Superficie FROM ubicaciones) u GROUP BY Giro) SELECT e.Giro,e.n,s.n FROM empresas e JOIN superficies s USING(Giro);
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_catalogo()
+RETURNS TABLE (Tipo TEXT, ID INTEGER, Nombre VARCHAR)
+LANGUAGE sql STABLE AS $fn$
+SELECT 'Producto'::TEXT,p.ID,p.Nombre FROM Producto p WHERE EXISTS (SELECT 1 FROM OfrecerP o WHERE o.Producto_id=p.ID AND o.Stock>0 AND o.FechaInicio<=CURRENT_DATE AND (o.FechaFin IS NULL OR o.FechaFin>=CURRENT_DATE)) UNION ALL SELECT 'Servicio'::TEXT,s.ID,s.Nombre FROM Servicio s WHERE EXISTS (SELECT 1 FROM OfrecerS o WHERE o.Servicio_id=s.ID AND o.FechaInicio<=CURRENT_DATE AND (o.FechaFin IS NULL OR o.FechaFin>=CURRENT_DATE));
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_direcciones_despacho()
+RETURNS SETOF Direccion
+LANGUAGE sql STABLE AS $fn$
+SELECT d.* FROM Direccion d WHERE (d.Calle ILIKE 'Avenida%' OR d.Calle ILIKE 'Camino%') AND EXISTS (SELECT 1 FROM Envio e WHERE e.Direccion_id=d.CPostal);
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_envios_pesados()
+RETURNS TABLE (Region_id INTEGER, Nombre VARCHAR, Cantidad BIGINT)
+LANGUAGE sql STABLE AS $fn$
+SELECT r.ID,r.Nombre,COUNT(*) FROM Envio e JOIN Direccion d ON d.CPostal=e.Direccion_id JOIN Comuna c ON c.ID=d.Comuna_id JOIN Provincia p ON p.ID=c.Provincia_id JOIN Region r ON r.ID=p.Region_id WHERE e.Peso>10 GROUP BY r.ID,r.Nombre ORDER BY COUNT(*) DESC;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_comunas_despacho()
+RETURNS SETOF Comuna
+LANGUAGE sql STABLE AS $fn$
+SELECT c.* FROM Comuna c WHERE EXISTS (SELECT 1 FROM Direccion d JOIN Envio e ON e.Direccion_id=d.CPostal WHERE d.Comuna_id=c.ID AND (d.Pasaje IS NULL OR d.Sector IS NULL));
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_ciudades_producto(p_producto INTEGER)
+RETURNS SETOF Comuna
+LANGUAGE sql STABLE AS $fn$
+SELECT c.* FROM Comuna c WHERE EXISTS (SELECT 1 FROM ComprarP cp JOIN Venta v ON v.ID=cp.Venta_id JOIN Envio e ON e.Seguimiento=v.Envio_id JOIN Direccion d ON d.CPostal=e.Direccion_id WHERE cp.Producto_id=p_producto AND d.Comuna_id=c.ID);
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_clientes_todas_categorias(p_raiz INTEGER DEFAULT 33)
+RETURNS SETOF Cliente LANGUAGE sql STABLE AS $fn$
+WITH RECURSIVE ramas AS (
+ SELECT ID,ID AS principal FROM Categoria WHERE Categoria_id=p_raiz
+ UNION ALL SELECT c.ID,r.principal FROM Categoria c JOIN ramas r ON c.Categoria_id=r.ID
+)
+SELECT c.* FROM Cliente c
+WHERE EXISTS (SELECT 1 FROM Categoria WHERE Categoria_id=p_raiz)
+AND NOT EXISTS (
+ SELECT 1 FROM Categoria principal WHERE principal.Categoria_id=p_raiz
+ AND NOT EXISTS (SELECT 1 FROM ComprarP cp JOIN Producto p ON p.ID=cp.Producto_id
+ JOIN ramas r ON r.ID=p.Categoria_id
+ WHERE cp.Cliente_id=c.RUN AND r.principal=principal.ID)
+);
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_oferta_unica()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+DECLARE conflicto BOOLEAN; articulo INTEGER; anterior INTEGER; tabla_item TEXT;
+BEGIN
+ tabla_item=CASE WHEN TG_TABLE_NAME='ofertarp' THEN 'producto_id' ELSE 'servicio_id' END;
+ articulo=(to_jsonb(NEW)->>tabla_item)::INTEGER;
+ IF TG_OP='UPDATE' THEN anterior=OLD.Oferta_id; END IF;
+ -- El bloqueo del artículo serializa las ofertas concurrentes del mismo artículo.
+ IF TG_TABLE_NAME='ofertarp' THEN PERFORM 1 FROM Producto WHERE ID=articulo FOR UPDATE;
+ ELSE PERFORM 1 FROM Servicio WHERE ID=articulo FOR UPDATE; END IF;
+ EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE %I=$1
+ AND ($2 IS NULL OR oferta_id<>$2)
+ AND daterange(fechainicio,fechafin,''[]'') && daterange($3,$4,''[]''))',TG_TABLE_NAME,tabla_item)
+ INTO conflicto USING articulo,anterior,NEW.FechaInicio,NEW.FechaFin;
+ IF conflicto THEN RAISE EXCEPTION 'El artículo ya tiene una oferta en ese período'; END IF;
+ RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_corregir_rut()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+DECLARE cuerpo TEXT; correcto TEXT;
+BEGIN
+ cuerpo=split_part(upper(replace(NEW.RUN,'.','')),'-',1);
+ IF cuerpo !~ '^[0-9]{7,8}$' THEN RAISE EXCEPTION 'Cuerpo de RUN inválido'; END IF;
+ correcto=cuerpo||'-'||fn_dv_rut(cuerpo);
+ IF NEW.RUN IS DISTINCT FROM correcto THEN
+  RAISE NOTICE 'RUN corregido: % -> %',NEW.RUN,correcto;
+  NEW.RUN=correcto;
+ END IF;
+ RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_venta_inmutable()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+ IF TG_OP='DELETE' THEN
+  IF OLD.Estado IN ('Pagada','Entregado') THEN
+   RAISE EXCEPTION 'La venta pagada o entregada no admite eliminación';
+  END IF;
+  RETURN OLD;
+ END IF;
+ IF OLD.Estado IN ('Pagada','Entregado') AND NEW IS DISTINCT FROM OLD THEN
+  RAISE EXCEPTION 'La venta pagada o entregada no admite modificaciones';
+ END IF;
+ RETURN NEW;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION tg_cliente_pendiente()
+RETURNS trigger LANGUAGE plpgsql AS $fn$
+BEGIN
+ IF EXISTS (SELECT 1 FROM Venta v JOIN (
+ SELECT Venta_id FROM ComprarP WHERE Cliente_id=OLD.RUN
+ UNION SELECT Venta_id FROM ComprarS WHERE Cliente_id=OLD.RUN) c ON c.Venta_id=v.ID
+ WHERE v.Estado IS NULL OR v.Estado NOT IN ('Entregado','Cancelada')) THEN
+  RAISE EXCEPTION 'El cliente tiene compras pendientes';
+ END IF;
+ RETURN OLD;
+END;
+$fn$;
+
+CREATE OR REPLACE FUNCTION fn_auditar_ruts(p_corregir BOOLEAN DEFAULT FALSE)
+RETURNS TABLE (tabla TEXT, original TEXT, esperado TEXT, coincide BOOLEAN)
+LANGUAGE plpgsql AS $fn$
+DECLARE r RECORD; nuevo TEXT;
+BEGIN
+ FOR r IN SELECT 'Cliente'::TEXT AS origen,RUN::TEXT AS run FROM Cliente
+ UNION ALL SELECT 'Emprendedor',RUN FROM Emprendedor LOOP
+  nuevo=split_part(r.run,'-',1)||'-'||fn_dv_rut(split_part(r.run,'-',1));
+  tabla=r.origen;original=r.run;esperado=nuevo;coincide=r.run=nuevo;
+  IF NOT coincide THEN
+   RAISE NOTICE 'RUN inconsistente en %: %; esperado %',tabla,original,esperado;
+   IF p_corregir THEN EXECUTE format('UPDATE %I SET run=$1 WHERE run=$2',lower(tabla)) USING nuevo,r.run; END IF;
+  END IF;
+  RETURN NEXT;
+ END LOOP;
+END;
+$fn$;
+
+
+-- Vistas de lectura: se instalan después de sus funciones dependientes.
+CREATE OR REPLACE VIEW v_catalogo_activo AS
+SELECT * FROM fn_catalogo();
+
+CREATE OR REPLACE VIEW v_jerarquia_categorias AS
+SELECT * FROM fn_jerarquia();
+
+CREATE OR REPLACE VIEW v_empresas_superficie AS
+SELECT * FROM fn_empresas_superficie();

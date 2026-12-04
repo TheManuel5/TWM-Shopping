@@ -17,5 +17,10 @@
       Link="database/web_compatibility.sql"
       CopyToOutputDirectory="PreserveNewest"
     />
+    <Content
+      Include="../../database/migrations/*.sql"
+      Link="database/migrations/%(Filename)%(Extension)"
+      CopyToOutputDirectory="PreserveNewest"
+    />
   </ItemGroup>
 </Project>

@@ -1,0 +1,445 @@
+-- Base vacía PostgreSQL. Fuente principal: MER_sin_herencia.
+
+
+CREATE TABLE Region (
+    ID INTEGER NOT NULL,
+    Nombre VARCHAR(100) NOT NULL,
+    Superficie INTEGER NOT NULL,
+    PRIMARY KEY (ID),
+    CONSTRAINT ck_region_1 CHECK (Superficie > 0)
+);
+
+CREATE TABLE Provincia (
+    ID INTEGER NOT NULL,
+    Nombre VARCHAR(100) NOT NULL,
+    Superficie INTEGER NOT NULL,
+    Region_id INTEGER NOT NULL,
+    PRIMARY KEY (ID),
+    FOREIGN KEY (Region_id) REFERENCES Region(ID) ON UPDATE CASCADE,
+    CONSTRAINT ck_provincia_1 CHECK (Superficie > 0)
+);
+
+CREATE TABLE Comuna (
+    ID INTEGER NOT NULL,
+    Nombre VARCHAR(100) NOT NULL,
+    Superficie INTEGER NOT NULL,
+    Provincia_id INTEGER NOT NULL,
+    PRIMARY KEY (ID),
+    FOREIGN KEY (Provincia_id) REFERENCES Provincia(ID) ON UPDATE CASCADE,
+    CONSTRAINT ck_comuna_1 CHECK (Superficie > 0)
+);
+
+CREATE TABLE Empresa (
+    RUT VARCHAR(12) NOT NULL,
+    Nombre VARCHAR(30) NOT NULL,
+    Giro VARCHAR(30) NOT NULL,
+    PRIMARY KEY (RUT)
+);
+
+CREATE TABLE Cliente (
+    RUN VARCHAR(10) NOT NULL,
+    Nombre VARCHAR(30) NOT NULL,
+    Apellido VARCHAR(30) NOT NULL,
+    FechaNac DATE NOT NULL,
+    Passwd CHAR(32) NOT NULL,
+    PRIMARY KEY (RUN),
+    CONSTRAINT ck_cliente_1 CHECK (Passwd ~ '^[0-9a-fA-F]{32}$'),
+    CONSTRAINT ck_cliente_2 CHECK (FechaNac >= DATE '1940-01-01' AND FechaNac <= CURRENT_DATE)
+);
+
+CREATE TABLE Emprendedor (
+    RUN VARCHAR(10) NOT NULL,
+    Nombre VARCHAR(30) NOT NULL,
+    Apellido VARCHAR(30) NOT NULL,
+    FechaNac DATE NOT NULL,
+    Passwd CHAR(32) NOT NULL,
+    Web VARCHAR(50),
+    Empresa_id VARCHAR(12) NOT NULL,
+    PRIMARY KEY (RUN),
+    FOREIGN KEY (Empresa_id) REFERENCES Empresa(RUT) ON UPDATE CASCADE,
+    CONSTRAINT ck_emprendedor_1 CHECK (Passwd ~ '^[0-9a-fA-F]{32}$'),
+    CONSTRAINT ck_emprendedor_2 CHECK (FechaNac >= DATE '1940-01-01' AND FechaNac <= CURRENT_DATE)
+);
+
+CREATE TABLE Direccion (
+    CPostal INTEGER NOT NULL,
+    Calle VARCHAR(30) NOT NULL,
+    Numero INTEGER,
+    Pasaje VARCHAR(30),
+    Sector VARCHAR(30),
+    Comuna_id INTEGER NOT NULL,
+    Emprendedor_id VARCHAR(10),
+    Empresa_id VARCHAR(12),
+    PRIMARY KEY (CPostal),
+    FOREIGN KEY (Comuna_id) REFERENCES Comuna(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Emprendedor_id) REFERENCES Emprendedor(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Empresa_id) REFERENCES Empresa(RUT) ON UPDATE CASCADE,
+    CONSTRAINT ck_direccion_1 CHECK (Numero > 0)
+);
+
+CREATE TABLE Envio (
+    Seguimiento INTEGER NOT NULL,
+    FechaSalida DATE NOT NULL,
+    FechaLlegada DATE NOT NULL,
+    Empresa VARCHAR(30) NOT NULL,
+    Valor INTEGER NOT NULL,
+    Peso DECIMAL(4,1),
+    Altura DECIMAL(4,1),
+    Ancho DECIMAL(4,1),
+    Fondo DECIMAL(4,1),
+    Direccion_id INTEGER NOT NULL,
+    PRIMARY KEY (Seguimiento),
+    FOREIGN KEY (Direccion_id) REFERENCES Direccion(CPostal) ON UPDATE CASCADE,
+    CONSTRAINT ck_envio_1 CHECK (FechaLlegada >= FechaSalida),
+    CONSTRAINT ck_envio_2 CHECK (Valor >= 0 AND Peso > 0 AND Altura > 0 AND Ancho > 0 AND Fondo > 0),
+    CONSTRAINT ck_envio_3 CHECK (FechaSalida >= DATE '1995-01-01')
+);
+
+CREATE TABLE Venta (
+    ID INTEGER NOT NULL,
+    ValorBruto INTEGER NOT NULL,
+    IVA DECIMAL(5,2) NOT NULL,
+    Descuento INTEGER,
+    Total INTEGER NOT NULL,
+    Despacho BOOLEAN,
+    Descripcion TEXT,
+    Envio_id INTEGER,
+    Estado VARCHAR(30),
+    PRIMARY KEY (ID),
+    FOREIGN KEY (Envio_id) REFERENCES Envio(Seguimiento) ON UPDATE CASCADE,
+    CONSTRAINT ck_venta_1 CHECK (ValorBruto >= 0 AND IVA BETWEEN 0 AND 100 AND Descuento >= 0 AND Descuento <= ValorBruto AND Total >= 0)
+);
+
+CREATE TABLE Telefono (
+    Telefono INTEGER NOT NULL,
+    Cliente_id VARCHAR(10),
+    Emprendedor_id VARCHAR(10),
+    Empresa_id VARCHAR(12),
+    PRIMARY KEY (Telefono),
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Emprendedor_id) REFERENCES Emprendedor(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Empresa_id) REFERENCES Empresa(RUT) ON UPDATE CASCADE,
+    CONSTRAINT ck_telefono_1 CHECK (Telefono >= 10000000),
+    CONSTRAINT ck_telefono_2 CHECK (num_nonnulls(Cliente_id, Emprendedor_id, Empresa_id) = 1)
+);
+
+CREATE TABLE Correo (
+    Correo VARCHAR(255) NOT NULL,
+    Cliente_id VARCHAR(10),
+    Emprendedor_id VARCHAR(10),
+    Empresa_id VARCHAR(12),
+    PRIMARY KEY (Correo),
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Emprendedor_id) REFERENCES Emprendedor(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Empresa_id) REFERENCES Empresa(RUT) ON UPDATE CASCADE,
+    CONSTRAINT ck_correo_1 CHECK (Correo ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'),
+    CONSTRAINT ck_correo_2 CHECK (num_nonnulls(Cliente_id, Emprendedor_id, Empresa_id) = 1)
+);
+
+CREATE TABLE MedioPago (
+    ID INTEGER NOT NULL,
+    Tipo VARCHAR(30) NOT NULL,
+    Marca VARCHAR(30),
+    Digitos SMALLINT,
+    PRIMARY KEY (ID),
+    CONSTRAINT ck_mediopago_1 CHECK (Digitos BETWEEN 0 AND 9999)
+);
+
+CREATE TABLE Categoria (
+    ID INTEGER NOT NULL,
+    Nombre VARCHAR(100) NOT NULL,
+    Categoria_id INTEGER,
+    PRIMARY KEY (ID),
+    FOREIGN KEY (Categoria_id) REFERENCES Categoria(ID) ON UPDATE CASCADE
+);
+
+CREATE TABLE Producto (
+    ID INTEGER NOT NULL,
+    Nombre VARCHAR(50) NOT NULL,
+    Restriccion VARCHAR(30),
+    Descripcion TEXT,
+    Categoria_id INTEGER NOT NULL,
+    PRIMARY KEY (ID),
+    FOREIGN KEY (Categoria_id) REFERENCES Categoria(ID) ON UPDATE CASCADE
+);
+
+CREATE TABLE Servicio (
+    ID INTEGER NOT NULL,
+    Nombre VARCHAR(50) NOT NULL,
+    Restriccion VARCHAR(30),
+    Duracion TIMESTAMP,
+    Precio INTEGER NOT NULL,
+    Descripcion TEXT,
+    Categoria_id INTEGER NOT NULL,
+    PRIMARY KEY (ID),
+    FOREIGN KEY (Categoria_id) REFERENCES Categoria(ID) ON UPDATE CASCADE,
+    CONSTRAINT ck_servicio_1 CHECK (Precio >= 0)
+);
+
+CREATE TABLE Caracteristicas (
+    ID INTEGER NOT NULL,
+    Peso DECIMAL(4,2),
+    Color VARCHAR(30),
+    Marca VARCHAR(30),
+    Material VARCHAR(30),
+    Medidas VARCHAR(30),
+    Talla VARCHAR(30),
+    PRIMARY KEY (ID),
+    CONSTRAINT ck_caracteristicas_1 CHECK (Peso >= 0)
+);
+
+CREATE TABLE Oferta (
+    ID INTEGER NOT NULL,
+    Precio INTEGER NOT NULL,
+    PRIMARY KEY (ID),
+    CONSTRAINT ck_oferta_1 CHECK (Precio >= 0)
+);
+
+CREATE TABLE Preguntas (
+    ID INTEGER NOT NULL,
+    Texto TEXT NOT NULL,
+    Tiempo TIMESTAMP NOT NULL,
+    PRIMARY KEY (ID),
+    CONSTRAINT ck_preguntas_1 CHECK (Tiempo >= DATE '1995-01-01'),
+    CONSTRAINT ck_preguntas_2 CHECK (Tiempo <= CURRENT_TIMESTAMP)
+);
+
+CREATE TABLE Mesajeria (
+    ID INTEGER NOT NULL,
+    Texto TEXT NOT NULL,
+    Tiempo TIMESTAMP NOT NULL,
+    PRIMARY KEY (ID),
+    CONSTRAINT ck_mesajeria_1 CHECK (Tiempo >= DATE '1995-01-01'),
+    CONSTRAINT ck_mesajeria_2 CHECK (Tiempo <= CURRENT_TIMESTAMP)
+);
+
+CREATE TABLE Calificacion (
+    ID INTEGER NOT NULL,
+    Puntaje SMALLINT,
+    Comentario TEXT,
+    PRIMARY KEY (ID),
+    CONSTRAINT ck_calificacion_1 CHECK (Puntaje BETWEEN 1 AND 5)
+);
+
+CREATE TABLE Devolucion (
+    ID INTEGER NOT NULL,
+    Valor INTEGER NOT NULL,
+    Medio TEXT,
+    PRIMARY KEY (ID),
+    CONSTRAINT ck_devolucion_1 CHECK (Valor >= 0)
+);
+
+CREATE TABLE Vender (
+    Venta_id INTEGER NOT NULL,
+    MedioPago_id INTEGER NOT NULL,
+    Fecha DATE NOT NULL,
+    PRIMARY KEY (Venta_id, MedioPago_id),
+    FOREIGN KEY (Venta_id) REFERENCES Venta(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (MedioPago_id) REFERENCES MedioPago(ID) ON UPDATE CASCADE,
+    CONSTRAINT ck_vender_1 CHECK (Fecha >= DATE '1995-01-01'),
+    CONSTRAINT ck_vender_2 CHECK (Fecha <= CURRENT_TIMESTAMP)
+);
+
+CREATE TABLE Poseer (
+    Caracteristicas_id INTEGER NOT NULL,
+    Producto_id INTEGER NOT NULL,
+    Precio INTEGER NOT NULL,
+    PRIMARY KEY (Caracteristicas_id, Producto_id),
+    FOREIGN KEY (Caracteristicas_id) REFERENCES Caracteristicas(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Producto_id) REFERENCES Producto(ID) ON UPDATE CASCADE,
+    CONSTRAINT ck_poseer_1 CHECK (Precio >= 0)
+);
+
+CREATE TABLE OfertarP (
+    Producto_id INTEGER NOT NULL,
+    Oferta_id INTEGER NOT NULL,
+    FechaInicio DATE NOT NULL,
+    FechaFin DATE,
+    PRIMARY KEY (Producto_id, Oferta_id),
+    FOREIGN KEY (Producto_id) REFERENCES Producto(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Oferta_id) REFERENCES Oferta(ID) ON UPDATE CASCADE,
+    CONSTRAINT ck_ofertarp_1 CHECK (FechaFin > FechaInicio),
+    CONSTRAINT ck_ofertarp_2 CHECK (FechaInicio >= DATE '1995-01-01')
+);
+
+CREATE TABLE OfertarS (
+    Servicio_id INTEGER NOT NULL,
+    Oferta_id INTEGER NOT NULL,
+    FechaInicio DATE NOT NULL,
+    FechaFin DATE,
+    PRIMARY KEY (Servicio_id, Oferta_id),
+    FOREIGN KEY (Servicio_id) REFERENCES Servicio(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Oferta_id) REFERENCES Oferta(ID) ON UPDATE CASCADE,
+    CONSTRAINT ck_ofertars_1 CHECK (FechaFin > FechaInicio),
+    CONSTRAINT ck_ofertars_2 CHECK (FechaInicio >= DATE '1995-01-01')
+);
+
+CREATE TABLE ComprarP (
+    Producto_id INTEGER NOT NULL,
+    Venta_id INTEGER NOT NULL,
+    Cliente_id VARCHAR(10) NOT NULL,
+    PRIMARY KEY (Producto_id, Venta_id, Cliente_id),
+    FOREIGN KEY (Producto_id) REFERENCES Producto(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Venta_id) REFERENCES Venta(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE
+);
+
+CREATE TABLE ComprarS (
+    Servicio_id INTEGER NOT NULL,
+    Venta_id INTEGER NOT NULL,
+    Cliente_id VARCHAR(10) NOT NULL,
+    PRIMARY KEY (Servicio_id, Venta_id, Cliente_id),
+    FOREIGN KEY (Servicio_id) REFERENCES Servicio(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Venta_id) REFERENCES Venta(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE
+);
+
+CREATE TABLE PreguntarP (
+    Pregunta_id INTEGER NOT NULL,
+    Producto_id INTEGER NOT NULL,
+    Emprendedor_id VARCHAR(10) NOT NULL,
+    Cliente_id VARCHAR(10) NOT NULL,
+    Fecha TIMESTAMP NOT NULL,
+    PRIMARY KEY (Pregunta_id, Producto_id, Emprendedor_id, Cliente_id),
+    FOREIGN KEY (Pregunta_id) REFERENCES Preguntas(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Producto_id) REFERENCES Producto(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Emprendedor_id) REFERENCES Emprendedor(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE,
+    CONSTRAINT ck_preguntarp_1 CHECK (Fecha >= DATE '1995-01-01'),
+    CONSTRAINT ck_preguntarp_2 CHECK (Fecha <= CURRENT_TIMESTAMP)
+);
+
+CREATE TABLE ComunicarP (
+    Producto_id INTEGER NOT NULL,
+    Mensaje_id INTEGER NOT NULL,
+    Cliente_id VARCHAR(10) NOT NULL,
+    Emprendedor_id VARCHAR(10) NOT NULL,
+    Fecha TIMESTAMP NOT NULL,
+    PRIMARY KEY (Producto_id, Mensaje_id, Cliente_id, Emprendedor_id),
+    FOREIGN KEY (Producto_id) REFERENCES Producto(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Mensaje_id) REFERENCES Mesajeria(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Emprendedor_id) REFERENCES Emprendedor(RUN) ON UPDATE CASCADE,
+    CONSTRAINT ck_comunicarp_1 CHECK (Fecha >= DATE '1995-01-01'),
+    CONSTRAINT ck_comunicarp_2 CHECK (Fecha <= CURRENT_TIMESTAMP)
+);
+
+CREATE TABLE CalificarP (
+    Producto_id INTEGER NOT NULL,
+    Calificacion_id INTEGER NOT NULL,
+    Cliente_id VARCHAR(10) NOT NULL,
+    Emprendedor_id VARCHAR(10) NOT NULL,
+    Fecha TIMESTAMP NOT NULL,
+    PRIMARY KEY (Producto_id, Calificacion_id, Cliente_id),
+    FOREIGN KEY (Producto_id) REFERENCES Producto(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Calificacion_id) REFERENCES Calificacion(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Emprendedor_id) REFERENCES Emprendedor(RUN) ON UPDATE CASCADE,
+    CONSTRAINT ck_calificarp_1 CHECK (Fecha >= DATE '1995-01-01'),
+    CONSTRAINT ck_calificarp_2 CHECK (Fecha <= CURRENT_TIMESTAMP)
+);
+
+CREATE TABLE PreguntarS (
+    Pregunta_id INTEGER NOT NULL,
+    Servicio_id INTEGER NOT NULL,
+    Emprendedor_id VARCHAR(10) NOT NULL,
+    Cliente_id VARCHAR(10) NOT NULL,
+    Fecha TIMESTAMP NOT NULL,
+    PRIMARY KEY (Pregunta_id, Servicio_id, Emprendedor_id, Cliente_id),
+    FOREIGN KEY (Pregunta_id) REFERENCES Preguntas(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Servicio_id) REFERENCES Servicio(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Emprendedor_id) REFERENCES Emprendedor(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE,
+    CONSTRAINT ck_preguntars_1 CHECK (Fecha >= DATE '1995-01-01'),
+    CONSTRAINT ck_preguntars_2 CHECK (Fecha <= CURRENT_TIMESTAMP)
+);
+
+CREATE TABLE ComunicarS (
+    Servicio_id INTEGER NOT NULL,
+    Mensaje_id INTEGER NOT NULL,
+    Cliente_id VARCHAR(10) NOT NULL,
+    Emprendedor_id VARCHAR(10) NOT NULL,
+    Fecha TIMESTAMP NOT NULL,
+    PRIMARY KEY (Servicio_id, Mensaje_id, Cliente_id, Emprendedor_id),
+    FOREIGN KEY (Servicio_id) REFERENCES Servicio(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Mensaje_id) REFERENCES Mesajeria(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Emprendedor_id) REFERENCES Emprendedor(RUN) ON UPDATE CASCADE,
+    CONSTRAINT ck_comunicars_1 CHECK (Fecha >= DATE '1995-01-01'),
+    CONSTRAINT ck_comunicars_2 CHECK (Fecha <= CURRENT_TIMESTAMP)
+);
+
+CREATE TABLE CalificarS (
+    Servicio_id INTEGER NOT NULL,
+    Calificacion_id INTEGER NOT NULL,
+    Cliente_id VARCHAR(10) NOT NULL,
+    Emprendedor_id VARCHAR(10) NOT NULL,
+    Fecha TIMESTAMP NOT NULL,
+    PRIMARY KEY (Servicio_id, Calificacion_id, Cliente_id),
+    FOREIGN KEY (Servicio_id) REFERENCES Servicio(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Calificacion_id) REFERENCES Calificacion(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Emprendedor_id) REFERENCES Emprendedor(RUN) ON UPDATE CASCADE,
+    CONSTRAINT ck_calificars_1 CHECK (Fecha >= DATE '1995-01-01'),
+    CONSTRAINT ck_calificars_2 CHECK (Fecha <= CURRENT_TIMESTAMP)
+);
+
+CREATE TABLE OfrecerP (
+    Producto_id INTEGER NOT NULL,
+    Emprendedor_id VARCHAR(10) NOT NULL,
+    FechaInicio DATE NOT NULL,
+    FechaFin DATE,
+    Stock INTEGER NOT NULL,
+    PRIMARY KEY (Producto_id, Emprendedor_id),
+    FOREIGN KEY (Producto_id) REFERENCES Producto(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Emprendedor_id) REFERENCES Emprendedor(RUN) ON UPDATE CASCADE,
+    CONSTRAINT ck_ofrecerp_1 CHECK (FechaFin > FechaInicio),
+    CONSTRAINT ck_ofrecerp_2 CHECK (Stock >= 0),
+    CONSTRAINT ck_ofrecerp_3 CHECK (FechaInicio >= DATE '1995-01-01')
+);
+
+CREATE TABLE OfrecerS (
+    Servicio_id INTEGER NOT NULL,
+    Emprendedor_id VARCHAR(10) NOT NULL,
+    FechaInicio DATE NOT NULL,
+    FechaFin DATE,
+    PRIMARY KEY (Servicio_id, Emprendedor_id),
+    FOREIGN KEY (Servicio_id) REFERENCES Servicio(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Emprendedor_id) REFERENCES Emprendedor(RUN) ON UPDATE CASCADE,
+    CONSTRAINT ck_ofrecers_1 CHECK (FechaFin > FechaInicio),
+    CONSTRAINT ck_ofrecers_2 CHECK (FechaInicio >= DATE '1995-01-01')
+);
+
+CREATE TABLE Registrar (
+    Cliente_id VARCHAR(10) NOT NULL,
+    Direccion_id INTEGER NOT NULL,
+    PRIMARY KEY (Cliente_id, Direccion_id),
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Direccion_id) REFERENCES Direccion(CPostal) ON UPDATE CASCADE
+);
+
+CREATE TABLE Desear (
+    Producto_id INTEGER NOT NULL,
+    Cliente_id VARCHAR(10) NOT NULL,
+    Lista VARCHAR(30),
+    PRIMARY KEY (Producto_id, Cliente_id),
+    FOREIGN KEY (Producto_id) REFERENCES Producto(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE
+);
+
+CREATE TABLE Devolver (
+    Venta_id INTEGER NOT NULL,
+    Cliente_id VARCHAR(10) NOT NULL,
+    Devolucion_id INTEGER NOT NULL,
+    Estado VARCHAR(30),
+    Fecha DATE NOT NULL,
+    Motivo TEXT,
+    PRIMARY KEY (Venta_id, Devolucion_id),
+    FOREIGN KEY (Venta_id) REFERENCES Venta(ID) ON UPDATE CASCADE,
+    FOREIGN KEY (Cliente_id) REFERENCES Cliente(RUN) ON UPDATE CASCADE,
+    FOREIGN KEY (Devolucion_id) REFERENCES Devolucion(ID) ON UPDATE CASCADE,
+    CONSTRAINT ck_devolver_1 CHECK (Fecha >= DATE '1995-01-01'),
+    CONSTRAINT ck_devolver_2 CHECK (Fecha <= CURRENT_TIMESTAMP)
+);
+
+

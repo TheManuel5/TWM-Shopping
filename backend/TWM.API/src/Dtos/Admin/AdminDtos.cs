@@ -41,3 +41,23 @@ public sealed record QueryInfoResponse(
     string Returns,
     IReadOnlyList<QueryParameterResponse> Parameters
 );
+
+/// <summary>Relación de un trigger con su tabla y operaciones.</summary>
+public sealed record DatabaseTriggerBindingResponse(
+    string Trigger,
+    string Table,
+    IReadOnlyList<string> Events
+);
+
+/// <summary>Función del esquema público disponible para el panel SQL de administración.</summary>
+public sealed record DatabaseFunctionInfoResponse(
+    string Id,
+    string Name,
+    string Arguments,
+    string Returns,
+    string Volatility,
+    bool TriggerOnly,
+    IReadOnlyList<string> TriggerTables,
+    IReadOnlyList<DatabaseTriggerBindingResponse> TriggerBindings,
+    IReadOnlyList<QueryParameterResponse> Parameters
+);
