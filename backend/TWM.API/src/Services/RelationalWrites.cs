@@ -401,6 +401,64 @@ public sealed partial class RelationalStore
         );
     }
 
+    public static async Task<bool> HasTriggerFunction(
+        NpgsqlConnection c,
+        NpgsqlTransaction tx,
+        string table,
+        string function,
+        CancellationToken ct
+    )
+    {
+        var rows = await Query(
+            c,
+            tx,
+            "SELECT jsonb_build_object('installed',EXISTS(SELECT 1 FROM pg_trigger t JOIN pg_class r ON r.oid=t.tgrelid JOIN pg_namespace n ON n.oid=r.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE n.nspname='public' AND r.relname=@table AND p.proname=@function AND NOT t.tgisinternal))::text",
+            ct,
+            ("table", table),
+            ("function", function)
+        );
+        return rows.FirstOrDefault()?["installed"]?.GetValue<bool>() == true;
+    }
+
+    public static async Task MoveStock(
+        NpgsqlConnection c,
+        NpgsqlTransaction tx,
+        int productId,
+        string sellerRut,
+        int variantId,
+        int consumption,
+        CancellationToken ct
+    )
+    {
+        var rows = await Query(
+            c,
+            tx,
+            "SELECT jsonb_build_object('stock',stock)::text FROM public.ofrecerp WHERE producto_id=@product AND emprendedor_id=@seller AND caracteristicas_id=@variant FOR UPDATE",
+            ct,
+            ("product", productId),
+            ("seller", sellerRut),
+            ("variant", variantId)
+        );
+        if (rows.FirstOrDefault() is not JsonNode current)
+            throw new ArgumentException("No existe inventario para la variante comprada.");
+        var stock = (int)Number(current, "stock") - consumption;
+        if (stock < 0)
+            throw new ArgumentException("No hay stock suficiente para completar la operación.");
+        await Update(
+            c,
+            tx,
+            "ofrecerp",
+            new JsonObject
+            {
+                ["producto_id"] = productId,
+                ["emprendedor_id"] = sellerRut,
+                ["caracteristicas_id"] = variantId,
+            },
+            new JsonObject { ["stock"] = stock },
+            ct
+        );
+    }
+
     public static async Task Delete(
         NpgsqlConnection c,
         NpgsqlTransaction tx,
@@ -1027,15 +1085,46 @@ public sealed partial class RelationalStore
             {
                 if (before == null)
                     throw new ArgumentException("Los pedidos se crean por checkout.");
-                if (Text(row, "status") != Text(before, "status"))
+                var orderStatus = DbStatus(Text(row, "status"));
+                var previousOrderStatus = DbStatus(Text(before, "status"));
+                if (orderStatus != previousOrderStatus)
                     await Exec(
                         c,
                         tx,
                         "INSERT INTO shopping_ui.order_events(order_id,status) VALUES(@id,@status)",
                         ct,
                         ("id", DbId(before)),
-                        ("status", Text(row, "status"))
+                        ("status", orderStatus)
                     );
+                if (
+                    orderStatus == "Cancelada"
+                    && previousOrderStatus != "Cancelada"
+                )
+                {
+                    // Venta stays immutable; its app status is recorded in order_events.
+                    // The delivered cancellation trigger therefore cannot restore stock here.
+                    var lines = await Query(
+                        c,
+                        tx,
+                        "SELECT jsonb_build_object('product',producto_id,'seller',emprendedor_id,'variant',caracteristicas_id,'remaining',cantidad-cantidaddevuelta)::text FROM public.comprar WHERE venta_id=@order",
+                        ct,
+                        ("order", DbId(before))
+                    );
+                    foreach (var line in lines)
+                    {
+                        var remaining = (int)Number(line, "remaining");
+                        if (remaining > 0)
+                            await MoveStock(
+                                c,
+                                tx,
+                                (int)Number(line, "product"),
+                                Text(line, "seller"),
+                                (int)Number(line, "variant"),
+                                -remaining,
+                                ct
+                            );
+                    }
+                }
                 if (
                     row?["dispatch"] is JsonObject dispatch
                     && before?["dispatch"] is JsonObject oldDispatch
@@ -1092,26 +1181,66 @@ public sealed partial class RelationalStore
             {
                 if (before == null)
                 {
-                    var detail = new JsonArray(
-                        Rows(row?["items"])
-                            .Select(item =>
-                                (JsonNode?)(
-                                    Text(item, "type", Text(item, "tipo")) == "Servicio"
-                                        ? new JsonObject
-                                        {
-                                            ["servicio_id"] = DbId(item),
-                                            ["cantidad"] = Number(item, "qty"),
-                                        }
-                                        : new JsonObject
-                                        {
-                                            ["producto_id"] = DbId(item),
-                                            ["caracteristicas_id"] = int.Parse(Text(item, "sku")),
-                                            ["cantidad"] = Number(item, "qty"),
-                                        }
-                                )
+                    var seller = Text(row, "sellerRut");
+                    var detail = new JsonArray();
+                    var seen = new HashSet<(bool Service, int Item, int Variant)>();
+                    decimal netTotal = 0;
+                    foreach (var item in Rows(row?["items"]))
+                    {
+                        var service = Text(item, "type", Text(item, "tipo")) == "Servicio";
+                        var itemId = DbId(item);
+                        var quantity = checked((int)Number(item, "qty"));
+                        var variantId = service ? 0 : int.TryParse(Text(item, "sku"), out var parsed)
+                            ? parsed
+                            : throw new ArgumentException("Selecciona una variante válida para cotizar.");
+                        if (quantity < 1 || !seen.Add((service, itemId, variantId)))
+                            throw new ArgumentException("La cotización contiene una cantidad o un artículo repetido inválido.");
+
+                        var priced = service
+                            ? await Query(
+                                c,
+                                tx,
+                                "SELECT jsonb_build_object('price',public.fn_precio_servicio(s.id,@seller),'active',s.activo AND NOT s.ocultoporinactividad)::text FROM public.servicio s JOIN public.ofrecers o ON o.servicio_id=s.id AND o.emprendedor_id=@seller WHERE s.id=@id",
+                                ct,
+                                ("seller", seller),
+                                ("id", itemId)
                             )
-                            .ToArray()
-                    );
+                            : await Query(
+                                c,
+                                tx,
+                                "SELECT jsonb_build_object('price',public.fn_precio_producto(p.id,@seller,@variant),'stock',o.stock,'active',p.activo AND NOT p.ocultoporinactividad)::text FROM public.producto p JOIN public.ofrecerp o ON o.producto_id=p.id AND o.emprendedor_id=@seller AND o.caracteristicas_id=@variant WHERE p.id=@id",
+                                ct,
+                                ("seller", seller),
+                                ("variant", variantId),
+                                ("id", itemId)
+                            );
+                        var priceRow = priced.FirstOrDefault();
+                        var unitPrice = Number(priceRow, "price");
+                        if (priceRow == null || unitPrice <= 0 || priceRow["active"]?.GetValue<bool>() != true)
+                            throw new ArgumentException("El artículo no tiene un precio vigente para este vendedor.");
+                        if (!service && Number(priceRow, "stock") < quantity)
+                            throw new ArgumentException("No hay stock suficiente para cotizar la cantidad solicitada.");
+
+                        netTotal += unitPrice * quantity;
+                        detail.Add(
+                            service
+                                ? new JsonObject
+                                {
+                                    ["servicio_id"] = itemId,
+                                    ["cantidad"] = quantity,
+                                    ["precio_unitario"] = unitPrice,
+                                }
+                                : new JsonObject
+                                {
+                                    ["producto_id"] = itemId,
+                                    ["caracteristicas_id"] = variantId,
+                                    ["cantidad"] = quantity,
+                                    ["precio_unitario"] = unitPrice,
+                                }
+                        );
+                    }
+                    var date = DateTime.Today;
+                    var total = checked((int)Math.Round(netTotal * 1.19m, MidpointRounding.AwayFromZero));
                     await Crud(
                         c,
                         tx,
@@ -1121,8 +1250,12 @@ public sealed partial class RelationalStore
                         {
                             ["id"] = await Next(c, tx, "cotizacion", "id", ct),
                             ["cliente_id"] = rut,
-                            ["emprendedor_id"] = Text(row, "sellerRut"),
+                            ["emprendedor_id"] = seller,
+                            ["fecha"] = date.ToString("yyyy-MM-dd"),
+                            ["ultimoajuste"] = date.ToString("yyyy-MM-dd"),
+                            ["fechaexpiracion"] = date.AddDays(45).ToString("yyyy-MM-dd"),
                             ["detalle"] = detail,
+                            ["total"] = total,
                             ["estado"] = "Solicitada",
                         },
                         null,
@@ -1146,6 +1279,7 @@ public sealed partial class RelationalStore
                 var productKey = Text(row, "productId").Split('-');
                 var productId = int.Parse(productKey[1]);
                 var variantId = int.Parse(Text(row, "sku"));
+                var seller = Text(row, "sellerRut", Text(before, "sellerRut"));
                 var returnId =
                     before == null
                         ? await Next(c, tx, "devolucion", "id", ct)
@@ -1223,6 +1357,24 @@ public sealed partial class RelationalStore
                     },
                     ct
                 );
+                var oldReturned = Text(before, "status") == "Aprobada"
+                    ? (int)Number(before, "qty")
+                    : 0;
+                var newReturned = state == "Aprobada" ? (int)Number(row, "qty") : 0;
+                var returnedDelta = newReturned - oldReturned;
+                if (
+                    returnedDelta != 0
+                    && !await HasTriggerFunction(c, tx, "comprar", "tg_descuento_stock", ct)
+                )
+                    await MoveStock(
+                        c,
+                        tx,
+                        productId,
+                        seller,
+                        variantId,
+                        -returnedDelta,
+                        ct
+                    );
             }
             else if (resource == "users")
                 await WriteUser(c, tx, row!, before, ct);

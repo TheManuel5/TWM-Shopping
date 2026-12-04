@@ -8,8 +8,8 @@ Inventario y estado de adaptación entre los cuatro TXT entregados y el modelo e
 - Proyecto actual: 41 tablas y 291 funciones en `database/funciones.sql`.
 - La entrega define funciones CRUD por tabla; el backend actual tiene un resolvedor que admite firmas JSONB antiguas y parámetros tipados de la entrega.
 - Las funciones CRUD entregadas reciben parámetros por columna. El backend resuelve estas firmas y las variantes JSONB de la app; las escrituras a tablas `public` se enrutan por funciones.
-- `triggers.txt` asocia 25 funciones trigger; se ejercitan mediante su operación de tabla.
-- Las migraciones 004 y 007 añaden tablas/vistas de compatibilidad y sincronizan relaciones app con tablas originales mediante funciones CRUD. La carga inicial de estado respondió correctamente en la base limpia; los flujos completos todavía requieren validación manual.
+- `triggers.txt` define 25 funciones `tg_*`; las migraciones de compatibilidad añaden siete funciones `shopping_ui.sync_*`. La base activa expone cinco auxiliares y 32 funciones trigger conectadas a 35 asociaciones. El panel excluye CRUD, consultas parametrizadas y vistas.
+- Las migraciones 004 y 007 añaden tablas/vistas de compatibilidad y sincronizan relaciones app con tablas originales mediante funciones CRUD. La carga inicial respondió correctamente; los flujos principales se comprobaron en una copia E2E local.
 
 ## Diferencias de modelo que afectan la integración
 
@@ -19,15 +19,32 @@ Inventario y estado de adaptación entre los cuatro TXT entregados y el modelo e
 | Favoritos | `Desear` | Migración 004 añade `DesearP`/`DesearS`; 007 refleja favoritos de producto |
 | Categoría | `Categoria` | Vista `Categoría` en migración 004 |
 | Dirección | PK `CPostal`; contacto de empresa/emprendedor en la fila | Migración 004 añade `id`/`cliente_id`; se conserva la relación original `Registrar` |
-| Envío | `Direccion_id` y `FechaLlegada` obligatorias | Columnas de app añadidas por migración 004; verificar ciclo de checkout completo |
+| Envío | `Direccion_id` y `FechaLlegada` obligatorias | Columnas de app añadidas por migración 004; checkout verificado con tarifa o dimensiones configuradas |
 | Venta | No guarda `Cliente_id` ni `Emprendedor_id` en la fila | Vista de líneas permite derivar comprador/vendedor; `Venta` se mantiene inmutable |
-| Medio de pago | No guarda dueño ni código de transferencia | Extensiones de app añadidas por migración 004; falta verificar el flujo completo |
+| Medio de pago | No guarda dueño ni código de transferencia | Extensiones de app añadidas por migración 004; flujo de checkout verificado en copia aislada |
 | Producto/servicio | Menos campos de estado/edad y descripción TEXT | Columnas de app JSONB/estado añadidas por migraciones 004 y 006 |
 | Cotizaciones | No hay tabla `Cotizacion` | Tabla y CRUD de app añadidos en migración 002 |
 | Credenciales | `Passwd CHAR(32)` validado como hexadecimal | Migraciones 003/005 admiten BCrypt y transición de hashes legacy |
 | Cliente | `fn_crud_update_cliente` exige todos los campos y no cambia RUN | Migración 001 añade función parcial; se actualizan solo campos enviados y RUN sigue inmutable |
 
-Las migraciones 001–007 se aplicaron a las dos bases locales aisladas. 001 implementa actualización parcial de Cliente; 002 añade `shopping_ui` y cotizaciones; 003/005 adaptan credenciales; 004 añade compatibilidad y CRUD JSONB; 006 completa defaults y descripciones; 007 sincroniza relaciones. El RUT `20.000.001-3` tiene Admin solo en la base local de prueba. La antigua base no se eliminó.
+Las migraciones 001–007 se aplicaron a las dos bases locales aisladas. 001 implementa actualización parcial de Cliente; 002 añade `shopping_ui` y cotizaciones; 003/005 adaptan credenciales; 004 añade compatibilidad y CRUD JSONB; 006 completa defaults y descripciones; 007 sincroniza relaciones. En la base limpia integrada se habilitó como Admin el cliente de prueba `10.000.001-6` (el RUT `20.000.001-3` no existe en los TXT entregados). La antigua base no se eliminó.
+
+Los volcados `--schema-only` de `twm_shopping_entrega_test` y `twm_shopping_integrated_test` coinciden exactamente al ignorar los tokens aleatorios de `pg_dump`. Ambas tienen 44 tablas, 8 vistas, 254 columnas, 358 restricciones, 47 índices, 45 defaults, 328 funciones en `public` y 35 triggers públicos. Esta igualdad entre las dos bases locales no sustituye la comparación pendiente con el modelo antiguo del proyecto.
+
+Se reconstruyó temporalmente el esquema anterior desde `database/create_tables.sql`, `database/funciones.sql` y `database/triggers.sql` (sin cargar sus inserts) y se compararon los recuentos con la base integrada:
+
+| Objeto en `public` | Modelo anterior | Base integrada | Diferencia |
+|---|---:|---:|---:|
+| Tablas | 41 | 44 | +3 |
+| Vistas | 14 | 8 | -6 |
+| Columnas | 237 | 254 | +17 |
+| Restricciones | 392 | 358 | -34 |
+| Índices | 77 | 47 | -30 |
+| Defaults | 48 | 45 | -3 |
+| Funciones | 291 | 328 | +37 |
+| Triggers asociados | 39 | 35 | -4 |
+
+La diferencia esperada incluye objetos de compatibilidad y la sincronización de las relaciones entregadas. Falta revisar las definiciones exactas por objeto y comparar los datos semilla; los totales no bastan para certificar esa equivalencia.
 
 ## Tablas y columnas de la entrega
 
@@ -121,9 +138,13 @@ Las migraciones 001–007 se aplicaron a las dos bases locales aisladas. 001 imp
 ## Funciones especiales a cubrir
 
 - Catálogo de funciones: `Entrega_Informe_y_4_TXT_20261203/funciones.txt`.
-- Funciones de trigger: `tg_calificacion_validar`, `tg_caracteristicas_validar`, `tg_categoria_validar`, `tg_cliente_pendiente`, `tg_cliente_validar`, `tg_comuna_validar`, `tg_corregir_rut`, `tg_correo_validar`, `tg_devolucion_validar`, `tg_direccion_validar`, `tg_emprendedor_validar`, `tg_envio_validar`, `tg_mediopago_validar`, `tg_oferta_unica`, `tg_oferta_validar`, `tg_ofertarp_validar`, `tg_ofertars_validar`, `tg_ofrecerp_validar`, `tg_ofrecers_validar`, `tg_poseer_validar`, `tg_provincia_validar`, `tg_region_validar`, `tg_servicio_validar`, `tg_venta_inmutable`, `tg_venta_validar`.
-- CRUD de demostración en una base aislada: ejecutado para actualización parcial y escrituras representativas con `ROLLBACK`; queda comprobar las tablas y flujos restantes.
+- Funciones trigger del archivo `triggers.txt`: `tg_calificacion_validar`, `tg_caracteristicas_validar`, `tg_categoria_validar`, `tg_cliente_pendiente`, `tg_cliente_validar`, `tg_comuna_validar`, `tg_corregir_rut`, `tg_correo_validar`, `tg_devolucion_validar`, `tg_direccion_validar`, `tg_emprendedor_validar`, `tg_envio_validar`, `tg_mediopago_validar`, `tg_oferta_unica`, `tg_oferta_validar`, `tg_ofertarp_validar`, `tg_ofertars_validar`, `tg_ofrecerp_validar`, `tg_ofrecers_validar`, `tg_poseer_validar`, `tg_provincia_validar`, `tg_region_validar`, `tg_servicio_validar`, `tg_venta_inmutable`, `tg_venta_validar`.
+- Funciones trigger de compatibilidad añadidas por migraciones: `sync_company_address`, `sync_comprar_to_entrega`, `sync_contratar_to_entrega`, `sync_desearp_to_entrega`, `sync_oferta_dates`, `sync_producto_description`, `sync_servicio_description`.
+- CRUD de demostración en una base aislada: actualización parcial, inserciones representativas y flujos principales verificados; falta cubrir cada tabla y cada payload.
 - La instancia PostgreSQL 18.7 está en `127.0.0.1:55438`; se cargaron los cuatro TXT en una base nueva. Migraciones 001–007 registradas con versión y checksum en las bases locales de prueba.
-- `GET /api/state` respondió 200 sobre la base nueva y el endpoint Admin respondió 401 sin sesión. El acceso Admin autenticado y los flujos completos de catálogo, compras, devoluciones, mensajes, reportes y cotizaciones siguen pendientes de validación manual.
+- `GET /api/state` y la salud de PostgreSQL responden 200 en la base activa; Admin sin sesión responde 401. El catálogo Admin devuelve 37 rutinas: 5 auxiliares, 32 funciones trigger y 35 asociaciones.
+- En la copia E2E se probaron las cinco auxiliares y las 35 demostraciones de trigger con rollback, además de checkout, stock, cancelación, devolución, cotizaciones, mensajes y reportes. La cancelación restaura stock una sola vez y no permite reactivar la compra.
+- Falta la auditoría exhaustiva del modelo antiguo frente a la entrega y la cobertura de cada tabla/payload. Las dos bases locales migradas tienen el mismo esquema. La prueba visual del panel también queda pendiente.
 - El backend conserva `Venta` inmutable y registra cambios de estado en `shopping_ui.order_events`. Productos sin variante/precio de vendedor no se muestran, para evitar inventar un precio. El tipo `Telefono` entero limita los formatos que admite la entrega.
+- Los productos entregados carecen de dimensiones positivas y faltan tarifas de vendedor para despacho general; cada vendedor debe configurar tarifa por comuna o completar dimensiones/peso.
 - Sigue pendiente la comparación exhaustiva de restricciones, índices, defaults y todas las firmas/triggers; consultar el paso 2 de `TODO.md`.

@@ -8,7 +8,7 @@ if (-not (Test-Path $pgCtl) -or -not (Test-Path $cluster)) {
 
 & $pgCtl status -D $cluster *> $null
 if ($LASTEXITCODE -eq 0) {
-    Write-Host 'La base twm_shopping_entrega_test ya está activa en 127.0.0.1:55438.'
+    Write-Host 'La instancia PostgreSQL local ya está activa en 127.0.0.1:55438.'
     exit 0
 }
 
@@ -17,4 +17,4 @@ $log = Join-Path $cluster 'postgres.log'
 if ($LASTEXITCODE -ne 0) {
     throw 'No se pudo iniciar la instancia PostgreSQL aislada.'
 }
-Write-Host 'Base activa: twm_shopping_entrega_test (127.0.0.1:55438).'
+Write-Host 'Instancia PostgreSQL activa en 127.0.0.1:55438; la base concreta se elige en backend/TWM.API/.env.'

@@ -34,7 +34,7 @@ Marketplace de productos y servicios para compradores, vendedores y administrado
 - **Postventa:** estados de pedido, seguimiento, devoluciones parciales, reseñas de compras entregadas, preguntas y respuestas, y mensajería.
 - **Paneles:** panel personal de compras y ventas por cuenta, y panel de administración general con directorio de usuarios.
 - **Reportes:** reportes comerciales, funciones SQL con parámetros y filtros JSON, exportación a PDF y administración de las tablas `public`.
-- **Administración SQL:** catálogo de funciones y vista de triggers en «Funciones Olga», disponible desde el acceso discreto para Admin.
+- **Administración SQL:** auxiliares de RUN/RUT y correo, más triggers, en «Funciones Olga», disponible desde el acceso discreto para Admin.
 
 La interfaz se adapta a móvil, muestra Skeleton durante la carga y mensajes visibles ante errores y conflictos.
 
@@ -73,7 +73,7 @@ La interfaz se adapta a móvil, muestra Skeleton durante la carga y mensajes vis
 
 ## Instalación
 
-1. En este equipo, la instancia portátil ya está creada en `%LOCALAPPDATA%\TWM-Shopping`; los scripts originales se cargaron en `twm_shopping_entrega_test` y el `.env` local ya apunta a ella.
+1. En este equipo, la instancia portátil está en `%LOCALAPPDATA%\TWM-Shopping`; la base nueva `twm_shopping_integrated_test` se cargó desde los cuatro TXT y el `.env` local apunta a ella. `twm_shopping_entrega_test` se conserva aparte para comparación.
 2. Aplicar las migraciones explícitamente y preparar las dependencias del frontend:
 
 ```powershell
@@ -102,7 +102,7 @@ npm --prefix frontend run dev
 | Estado de la API | http://localhost:5156/api/health |
 | Estado de la base | http://localhost:5156/api/health/database |
 
-- Usar siempre `localhost` (no `127.0.0.1`) para conservar la cookie de sesión.
+- El cliente infiere el hostname actual para que la cookie de sesión funcione tanto con `localhost` como con `127.0.0.1`. Si configuras `VITE_API_BASE_URL`, usa el mismo hostname de la página.
 - Para detener PostgreSQL cuando termines: `.\backend\scripts\Stop-DeliveredDatabase.ps1`.
 - Si otra API ocupa el puerto 5156, cerrarla antes de iniciar.
 
@@ -114,11 +114,11 @@ Las cuentas provienen de los SQL del equipo; la aplicación no crea cuentas de d
 - Administrador es un permiso adicional que se asigna expresamente.
 - «Modo de uso» elige una sola vista y sus acciones; no crea cuentas ni otorga permisos.
 
-La cuenta de administración elegida por el equipo es **20.000.001-3**. La base aislada tiene asignado el permiso Admin; antes del primer uso, define una contraseña propia:
+El RUT **20.000.001-3** no existe en los cuatro TXT entregados. Para verificar el Admin en la base limpia local se habilitó el cliente de prueba **10.000.001-6**; su contraseña es temporal y debe cambiarse antes de compartir el equipo. Para habilitar otra cuenta, el RUT debe existir primero en Cliente o Emprendedor:
 
 ```powershell
-.\backend\scripts\Set-LocalAdministrator.ps1 -Rut '20.000.001-3'
-.\backend\scripts\Set-LocalPassword.ps1 -Rut '20.000.001-3'
+.\backend\scripts\Set-LocalAdministrator.ps1 -Rut '10.000.001-6'
+.\backend\scripts\Set-LocalPassword.ps1 -Rut '10.000.001-6'
 ```
 
 El script pide la contraseña de forma privada. Para asignar administración a otro RUT existente:
@@ -127,7 +127,7 @@ El script pide la contraseña de forma privada. Para asignar administración a o
 .\backend\scripts\Set-LocalAdministrator.ps1 -Rut RUT_EXISTENTE
 ```
 
-La instancia aislada de esta entrega ya tiene asignado ese permiso Admin. El script de contraseña pide el valor sin mostrarlo y lo guarda con BCrypt.
+El script de contraseña pide el valor sin mostrarlo y lo guarda con BCrypt. En cada base local hay que asignar Admin al RUT que exista en sus datos.
 
 ### Paneles
 
@@ -136,10 +136,11 @@ La instancia aislada de esta entrega ya tiene asignado ese permiso Admin. El scr
 
 ## Base de datos
 
-- La API usa la base configurada en `backend/TWM.API/.env`; aquí apunta a `twm_shopping_entrega_test` en la instancia local aislada.
+- La API usa la base configurada en `backend/TWM.API/.env`; aquí apunta a `twm_shopping_integrated_test`, cargada desde los cuatro TXT y migrada.
 - Las claves legacy se conservan. Si no se pueden verificar al iniciar sesión, el administrador puede asignar una contraseña nueva con el script local; no se crean ni se cambian contraseñas de otras cuentas.
 - Al arrancar, la API valida el esquema con consultas de solo lectura. Para la base entregada, aplica los cambios de `database/migrations/` manualmente con `backend/scripts/Apply-DatabaseMigrations.ps1`; el arranque no ejecuta DDL.
-- Las migraciones 001–007 preparan actualización parcial de Cliente (RUN inmutable), datos auxiliares, cotizaciones, compatibilidad del modelo, CRUD por funciones y credenciales BCrypt. Se aplicaron solo a bases locales aisladas; la base anterior se conserva. Una base nueva cargada desde los cuatro TXT respondió en `/api/state`, pero los flujos completos siguen pendientes de validación en `TODO.md`.
+- Las migraciones 001–007 preparan actualización parcial de Cliente (RUN inmutable), datos auxiliares, cotizaciones, compatibilidad del modelo, CRUD por funciones y credenciales BCrypt. Se aplicaron solo a bases locales aisladas; la base anterior se conserva. La API actual carga la base integrada; los flujos principales se probaron en una copia E2E temporal. El estado y las limitaciones de configuración están en `TODO.md`.
+- Para despacho, configura una tarifa para la comuna o añade peso y dimensiones positivos al producto. El catálogo entregado no incluye estos datos de forma suficiente para todos los artículos.
 - El arranque no ejecuta los inserts ni modifica los cuatro SQL originales.
 - La equivalencia de precios y cotizaciones está implementada en la capa de compatibilidad; el ciclo completo aún requiere validación manual en `TODO.md`.
 

@@ -7,7 +7,8 @@ function inferDefaultBaseUrl(): string {
     return normalizeApiBaseUrl(envUrl);
   }
   const metroHost = Constants.expoConfig?.hostUri?.split(':')[0];
-  const host = Platform.OS === 'web' ? 'localhost' : metroHost || '10.0.2.2';
+  const webHost = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+  const host = Platform.OS === 'web' ? webHost || 'localhost' : metroHost || '10.0.2.2';
   return `http://${host}:5156/api`;
 }
 

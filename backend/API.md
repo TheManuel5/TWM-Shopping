@@ -23,8 +23,10 @@ Base `http://localhost:5156/api`. JSON UTF-8, cookie HttpOnly `shopping.session`
 | GET/POST/PUT/DELETE | `/admin/database/tables/{tabla}` | Lectura hasta 100 filas; mutaciones con fields y key JSON; nunca devuelve passwd |
 | GET | `/admin/database/queries` | Firmas de funciones analíticas verificadas |
 | POST | `/admin/database/queries/{id}` | Array de parámetros, tipos validados; resultado SQL |
-| GET | `/admin/database/functions` | Catálogo de funciones de la base entregada, firmas y tablas/eventos que activan cada trigger; solo Admin |
-| POST | `/admin/database/functions/{id}` | Ejecuta una función no-trigger en una transacción que se revierte al final; devuelve filas sin `passwd` |
+| GET | `/admin/database/functions` | Solo funciones auxiliares de RUN/RUT y correo, más rutinas conectadas a triggers; solo Admin |
+| POST | `/admin/database/functions/{id}` | Ejecuta una función auxiliar permitida y revierte la transacción; devuelve filas sin `passwd` |
+| GET | `/admin/database/functions/{id}/trigger-sample` | Prepara clave y datos de ejemplo para el trigger seleccionado |
+| POST | `/admin/database/functions/{id}/trigger-demo` | Ejecuta el trigger asociado a la fila de ejemplo y revierte la transacción |
 | PUT | `/admin/database/accounts/{rut}/password` | next; solo Admin |
 
 Recursos: `catalogo`, `productos`, `servicios`, `usuarios`, `empresas`, `pedidos`, `cotizaciones`, `devoluciones`, `tarifas`, `categorias`, `mensajes`, `conversaciones`. Categorías jerárquicas se modifican mediante `/state/transaction`. Los IDs de catálogo tienen formato `P-ID-RUT` o `S-ID-RUT`: distinguen tipo y vendedor.
@@ -62,18 +64,24 @@ Configura `ConnectionStrings__PostgreConnection` en `backend/TWM.API/.env` para 
 
 El comando registra versión y checksum en `twm_meta.schema_migrations`. La API solo valida los objetos requeridos al arrancar; no crea ni modifica el esquema de forma automática. Las migraciones propias están en `database/migrations/` y preservan los cuatro archivos fuente.
 
-Para habilitar el acceso Admin de una cuenta ya existente y establecer su contraseña localmente:
+Para las pruebas de la base limpia local, el cliente de prueba `10.000.001-6` tiene acceso Admin. Define o restablece su contraseña localmente (el script no la muestra). El RUT debe existir en `Cliente` o `Emprendedor` antes de asignar Admin:
 
 ```powershell
-.\backend\scripts\Set-LocalAdministrator.ps1 -Rut '20.000.001-3'
-.\backend\scripts\Set-LocalPassword.ps1 -Rut '20.000.001-3'
+.\backend\scripts\Set-LocalAdministrator.ps1 -Rut '10.000.001-6'
+.\backend\scripts\Set-LocalPassword.ps1 -Rut '10.000.001-6'
 ```
 
-El panel **Funciones Olga** se abre en `/admin/funciones-sql`, solo para Admin. Esa ruta puede cargar sin descargar el estado completo de la tienda. Las llamadas de funciones no trigger se ejecutan dentro de una transacción revertida; las funciones trigger se ejercitan mediante su operación CRUD asociada.
+El panel **Funciones Olga** se abre en `/admin/funciones-sql`, solo para Admin. Esa ruta puede cargar sin descargar el estado completo de la tienda. El selector muestra las cinco funciones auxiliares de RUN/RUT y correo, y las rutinas asociadas a triggers de tablas `public`. No muestra funciones CRUD, consultas parametrizadas ni vistas. Los parámetros de ejemplo aparecen rellenados al elegir una función; los triggers cargan una fila y una operación de ejemplo. Las demostraciones se ejecutan dentro de una transacción revertida.
 
 La actualización de Cliente requiere `key: { "run": "..." }` y `fields` con uno o más de `nombre`, `apellido` o `fechanac`. Se actualizan solo los campos enviados; el RUN es inmutable y no se admite cambiarlo. Ejemplo: `fields: { "apellido": "Flores" }` conserva nombre, fecha de nacimiento y contraseña.
 
-La carga inicial de estado y escrituras representativas se verificaron sobre una instalación limpia de los cuatro TXT. El inicio de sesión Admin y los flujos completos de catálogo, compra, devoluciones, mensajería y reportes siguen pendientes de verificación manual; el detalle está en `TODO.md`.
+## Verificación de la base entregada
+
+La API activa se verificó contra `twm_shopping_integrated_test`: salud de PostgreSQL y `/api/state` responden 200, cargando 1.202 artículos; las rutas Admin sin sesión responden 401. En una copia E2E aislada se validaron el CRUD de catálogo, dirección, checkout, cotizaciones, devoluciones, mensajería y reportes; además, las 35 demostraciones de trigger terminaron con rollback. El selector contiene cinco auxiliares y las 32 funciones trigger asociadas a 35 bindings.
+
+El checkout de retiro reduce stock y la cancelación lo restaura una sola vez sin modificar `Venta`; una compra cancelada no se puede reactivar. El despacho requiere una tarifa para la comuna o peso y dimensiones positivos. Los TXT entregados no aportan esos valores de forma suficiente, así que hay que completar esa configuración en las publicaciones o tarifas del vendedor.
+
+La contraseña Admin de la copia E2E no coincide con la de `twm_shopping_integrated_test`; no se restableció ninguna contraseña durante la verificación. La prueba visual del panel requiere una sesión Admin válida y un navegador local disponible. Consulta `TODO.md` para las comprobaciones restantes.
 
 ## Actualización para entrega_mejorada
 

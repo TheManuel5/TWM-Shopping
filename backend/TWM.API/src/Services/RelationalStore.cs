@@ -803,7 +803,10 @@ public sealed partial class RelationalStore
                 messageRows.Add(
                     new JsonObject
                     {
-                        ["id"] = Id(m),
+                        // A delivered message can be associated with a product and a service
+                        // using the same mensajeria.id. Keep the row identity stable within
+                        // its conversation so the shared collection never contains duplicate IDs.
+                        ["id"] = $"{group.Key.Type[0]}:{group.Key.Item}:{group.Key.Buyer}:{group.Key.Seller}:{Id(m)}",
                         ["conversationId"] = id,
                         ["customerRut"] = group.Key.Buyer,
                         ["sellerRut"] = group.Key.Seller,

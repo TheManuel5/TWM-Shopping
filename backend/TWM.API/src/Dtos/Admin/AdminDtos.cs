@@ -53,6 +53,7 @@ public sealed record DatabaseTriggerBindingResponse(
 public sealed record DatabaseFunctionInfoResponse(
     string Id,
     string Name,
+    string Description,
     string Arguments,
     string Returns,
     string Volatility,
@@ -61,3 +62,17 @@ public sealed record DatabaseFunctionInfoResponse(
     IReadOnlyList<DatabaseTriggerBindingResponse> TriggerBindings,
     IReadOnlyList<QueryParameterResponse> Parameters
 );
+
+/// <summary>Datos de ejemplo preparados para activar un trigger sin conservar cambios.</summary>
+public sealed record DatabaseTriggerSampleResponse(
+    string Trigger,
+    string Table,
+    string Operation,
+    bool Available,
+    string Message,
+    JsonObject Key,
+    JsonObject Data
+);
+
+/// <summary>Clave y datos editables de una demostración de trigger.</summary>
+public sealed record DatabaseTriggerDemoRequest(JsonObject Key, JsonObject Data);

@@ -496,6 +496,10 @@ public sealed class StateService(
                             throw new ArgumentException("Usa checkout para crear compras.");
                         if (!Admin(user) && (!Seller(user) || Text(before, "sellerRut") != rut))
                             throw new ForbiddenException();
+                        var wasCancelled = Text(before, "status") is "Cancelada" or "Cancelado";
+                        var remainsCancelled = Text(row, "status") is "Cancelada" or "Cancelado";
+                        if (wasCancelled && !remainsCancelled)
+                            throw new ArgumentException("Una compra cancelada no se puede reactivar.");
                         var canonical = before.DeepClone();
                         canonical["status"] = Text(row, "status");
                         canonical["dispatch"] = row?["dispatch"]?.DeepClone();
@@ -593,6 +597,10 @@ public sealed class StateService(
                             var status = Text(row, "status");
                             if (status is not ("Solicitada" or "Aprobada" or "Rechazada"))
                                 throw new ArgumentException("Estado de devolución inválido.");
+                            if (Text(before, "status") == "Aprobada" && status != "Aprobada")
+                                throw new ArgumentException(
+                                    "Una devolución aprobada no se puede revertir."
+                                );
                             var canonical = before.DeepClone();
                             canonical["status"] = status;
                             row!.AsObject().Clear();

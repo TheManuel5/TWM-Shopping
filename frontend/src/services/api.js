@@ -1,7 +1,8 @@
 import { hashForTransport } from '../utils/authHash'
 
 export const API_MODE = import.meta.env.PROD || import.meta.env.VITE_DATA_MODE !== 'demo'
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5156/api'
+const defaultApiHost = typeof window === 'undefined' ? 'localhost' : window.location.hostname || 'localhost'
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || `http://${defaultApiHost}:5156/api`
 const CONNECTION_ERROR = 'No se pudo conectar con la API. Comprueba la dirección configurada y que el servidor esté ejecutándose.'
 
 async function toError(response) {

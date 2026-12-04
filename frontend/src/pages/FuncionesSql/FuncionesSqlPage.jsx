@@ -6,6 +6,7 @@ import {
   Card,
   Chip,
   CircularProgress,
+  ListSubheader,
   MenuItem,
   Stack,
   TextField,
@@ -14,20 +15,34 @@ import {
 import PlayArrowOutlined from '@mui/icons-material/PlayArrowOutlined'
 import { fetchApi } from '../../services/api'
 
-const USED_KEY = 'twm:sql-functions-used'
+const USED_KEY = 'twm:sql-helpers-triggers-used-v2'
+const HELPER_EXAMPLES = {
+  fn_dv_rut: ['10000001'],
+  fn_rut_desde_numero: ['10000001'],
+  fn_rut_valido: ['10000001-6'],
+  fn_correo_valido: ['olga.demo@example.com'],
+  fn_auditar_ruts: ['false'],
+}
 
-function readUsedFunctions() {
+function readUsed() {
   try {
-    const parsed = JSON.parse(localStorage.getItem(USED_KEY) || '[]')
-    return new Set(Array.isArray(parsed) ? parsed : [])
+    const saved = JSON.parse(localStorage.getItem(USED_KEY) || '[]')
+    return new Set(Array.isArray(saved) ? saved : [])
   } catch {
     return new Set()
   }
 }
 
-function initialValue(parameter) {
+function initialValue(functionInfo, parameter) {
+  const example = HELPER_EXAMPLES[functionInfo?.name]
+  if (example && example[functionInfo.parameters.indexOf(parameter)] !== undefined) {
+    return example[functionInfo.parameters.indexOf(parameter)]
+  }
   if (parameter.type === 'json' || parameter.type === 'jsonb') return '{}'
   if (parameter.type.endsWith('[]')) return '[]'
+  if (parameter.optional) return ''
+  if (parameter.type === 'boolean') return 'false'
+  if (parameter.type === 'integer' || parameter.type === 'bigint' || parameter.type === 'numeric') return '1'
   return ''
 }
 
@@ -36,29 +51,34 @@ function parameterValue(value, parameter) {
   if (parameter.type === 'json' || parameter.type === 'jsonb' || parameter.type.endsWith('[]')) {
     return value === '' ? null : JSON.parse(value)
   }
-  if (parameter.type === 'boolean') {
-    if (value === 'true') return true
-    if (value === 'false') return false
-    return null
-  }
+  if (parameter.type === 'boolean') return value === 'true'
   return value === '' ? null : value
 }
 
-function sqlName(value) {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+function helperKey(item) {
+  return `helper:${item.name}`
 }
 
-function functionKey(item) {
-  return `${item.name}(${item.arguments})`
+function triggerKey(item, binding) {
+  return `trigger:${item.id}:${binding.trigger}:${binding.table}`
+}
+
+function formatJson(value) {
+  return JSON.stringify(value ?? {}, null, 2)
 }
 
 export default function FuncionesSqlPage() {
   const [functions, setFunctions] = useState([])
   const [selectedId, setSelectedId] = useState('')
   const [values, setValues] = useState([])
+  const [bindingIndex, setBindingIndex] = useState(0)
+  const [sample, setSample] = useState(null)
+  const [keyText, setKeyText] = useState('{}')
+  const [dataText, setDataText] = useState('{}')
   const [result, setResult] = useState(null)
-  const [used, setUsed] = useState(readUsedFunctions)
+  const [used, setUsed] = useState(readUsed)
   const [loading, setLoading] = useState(true)
+  const [sampleLoading, setSampleLoading] = useState(false)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('')
@@ -69,63 +89,120 @@ export default function FuncionesSqlPage() {
       .then((items) => {
         if (!active) return
         setFunctions(items)
-        setSelectedId(items.find((item) => !item.triggerOnly)?.id || items[0]?.id || '')
+        const firstHelper = items.find((item) => !item.triggerOnly)
+        if (firstHelper) {
+          setSelectedId(firstHelper.id)
+          setValues((firstHelper.parameters || []).map((parameter) => initialValue(firstHelper, parameter)))
+        } else if (items[0]) {
+          setSelectedId(items[0].id)
+        }
       })
       .catch((requestError) => active && setError(requestError.message))
       .finally(() => active && setLoading(false))
     return () => { active = false }
   }, [])
 
-  const selected = functions.find((item) => item.id === selectedId)
-  const parameters = selected?.parameters || []
-  const callable = functions.filter((item) => !item.triggerOnly)
+  const helpers = functions.filter((item) => !item.triggerOnly)
   const triggerFunctions = functions.filter((item) => item.triggerOnly)
-  const usedCount = callable.filter((item) => used.has(functionKey(item))).length
-  const usedTriggerCount = triggerFunctions.filter((item) => used.has(functionKey(item))).length
-  const filteredFunctions = useMemo(() => {
-    const query = filter.trim().toLowerCase()
-    return functions.filter((item) => !query || `${item.name} ${item.arguments} ${item.returns}`.toLowerCase().includes(query))
+  const selected = functions.find((item) => item.id === selectedId)
+  const bindings = selected?.triggerBindings || []
+  const binding = bindings[bindingIndex] || bindings[0]
+  const parameters = selected?.parameters || []
+
+  const usedHelperCount = helpers.filter((item) => used.has(helperKey(item))).length
+  const allBindings = triggerFunctions.flatMap((item) =>
+    (item.triggerBindings || []).map((triggerBinding) => ({ item, binding: triggerBinding })),
+  )
+  const usedTriggerCount = allBindings.filter(({ item, binding: triggerBinding }) =>
+    used.has(triggerKey(item, triggerBinding)),
+  ).length
+
+  const visibleHelpers = useMemo(() => {
+    const query = filter.trim().toLocaleLowerCase()
+    return functions.filter((item) => !item.triggerOnly && `${item.name} ${item.description}`.toLocaleLowerCase().includes(query))
   }, [filter, functions])
+  const visibleTriggers = useMemo(() => {
+    const query = filter.trim().toLocaleLowerCase()
+    return functions.filter((item) => item.triggerOnly &&
+      `${item.name} ${item.description} ${(item.triggerBindings || []).map((entry) => `${entry.trigger} ${entry.table}`).join(' ')}`
+        .toLocaleLowerCase().includes(query),
+    )
+  }, [filter, functions])
+
+  const storeUsage = (next) => {
+    setUsed(next)
+    localStorage.setItem(USED_KEY, JSON.stringify([...next]))
+  }
+
+  const loadSample = async (item, targetBinding, index) => {
+    setBindingIndex(index)
+    setSample(null)
+    setResult(null)
+    setError('')
+    if (!item?.triggerOnly || !targetBinding) return
+    setSampleLoading(true)
+    try {
+      const params = new URLSearchParams({ trigger: targetBinding.trigger, table: targetBinding.table })
+      const nextSample = await fetchApi(`/admin/database/functions/${item.id}/trigger-sample?${params}`)
+      setSample(nextSample)
+      setKeyText(formatJson(nextSample.key))
+      setDataText(formatJson(nextSample.data))
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSampleLoading(false)
+    }
+  }
 
   const chooseFunction = (id) => {
     const next = functions.find((item) => item.id === id)
     setSelectedId(id)
-    setValues((next?.parameters || []).map(initialValue))
     setResult(null)
     setError('')
+    setSample(null)
+    if (next?.triggerOnly) {
+      const firstBinding = next.triggerBindings?.[0]
+      loadSample(next, firstBinding, 0)
+    } else {
+      setValues((next?.parameters || []).map((parameter) => initialValue(next, parameter)))
+    }
   }
 
-  const prepareTriggerOperation = (binding, operation) => {
-    const table = sqlName(binding.table)
-    const target = functions.find((item) => item.name === `fn_crud_${operation.toLowerCase()}_${table}`)
-    if (target) chooseFunction(target.id)
-  }
-
-  const runFunction = async () => {
+  const runHelper = async () => {
     if (!selected || selected.triggerOnly) return
     setRunning(true)
     setError('')
     setResult(null)
     try {
-      const args = parameters.map((parameter, index) => parameterValue(values[index] || '', parameter))
-      const rows = await fetchApi(`/admin/database/functions/${selected.id}`, {
+      const args = parameters.map((parameter, index) => parameterValue(values[index] ?? '', parameter))
+      const response = await fetchApi(`/admin/database/functions/${selected.id}`, {
         method: 'POST',
         body: JSON.stringify(args),
       })
-      setResult(rows)
-      const next = new Set(used).add(functionKey(selected))
-      const crudMatch = selected.name.match(/^fn_crud_(insert|update|delete)_(.+)$/)
-      if (crudMatch && rows.length > 0) {
-        const [, operation, table] = crudMatch
-        functions
-          .filter((item) => item.triggerOnly)
-          .filter((item) => item.triggerBindings?.some((binding) =>
-            sqlName(binding.table) === table && binding.events?.includes(operation.toUpperCase()),
-          ))
-          .forEach((item) => next.add(functionKey(item)))
-      }
-      setUsed(next)
-      localStorage.setItem(USED_KEY, JSON.stringify([...next]))
+      setResult(response)
+      storeUsage(new Set(used).add(helperKey(selected)))
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  const runTrigger = async () => {
+    if (!selected?.triggerOnly || !binding || !sample?.available) return
+    setRunning(true)
+    setError('')
+    setResult(null)
+    try {
+      const key = JSON.parse(keyText)
+      const data = JSON.parse(dataText)
+      const params = new URLSearchParams({ trigger: binding.trigger, table: binding.table })
+      const response = await fetchApi(`/admin/database/functions/${selected.id}/trigger-demo?${params}`, {
+        method: 'POST',
+        body: JSON.stringify({ key, data }),
+      })
+      setResult(response)
+      storeUsage(new Set(used).add(triggerKey(selected, binding)))
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -134,20 +211,21 @@ export default function FuncionesSqlPage() {
   }
 
   return (
-    <Box sx={{ maxWidth: 1200, mx: 'auto' }}>
+    <Box sx={{ maxWidth: 1000, mx: 'auto' }}>
       <Typography variant="h4">Funciones Olga</Typography>
       <Typography color="text.secondary" sx={{ mb: 2 }}>
-        Explora las funciones de PostgreSQL, introduce sus parámetros y consulta el resultado.
+        Funciones auxiliares y triggers de la base de datos.
       </Typography>
 
-      <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
-        <Chip label={`${functions.length} funciones`} />
-        <Chip color="success" label={`${usedCount} ejecutadas en este navegador`} />
-        <Chip color={usedTriggerCount === triggerFunctions.length ? 'success' : 'default'} variant="outlined" label={`${usedTriggerCount}/${triggerFunctions.length} triggers activados`} />
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
+        <Chip label={`${helpers.length} funciones auxiliares`} />
+        <Chip color="success" label={`${usedHelperCount}/${helpers.length} probadas`} />
+        <Chip color={usedTriggerCount === allBindings.length ? 'success' : 'default'} variant="outlined"
+          label={`${usedTriggerCount}/${allBindings.length} triggers probados`} />
       </Stack>
 
       <Alert severity="info" sx={{ mb: 2 }}>
-        Las llamadas se ejecutan en una transacción que se revierte al terminar; las escrituras de demostración no se guardan.
+        Las demostraciones que podrían modificar datos se ejecutan en una transacción que se revierte al terminar.
       </Alert>
 
       <Card sx={{ p: { xs: 2, sm: 3 } }}>
@@ -155,22 +233,18 @@ export default function FuncionesSqlPage() {
           <Stack alignItems="center" sx={{ py: 5 }}><CircularProgress /></Stack>
         ) : (
           <Stack spacing={2}>
-            <TextField
-              label="Buscar función"
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              fullWidth
-            />
-            <TextField
-              select
-              label="Función"
-              value={selectedId}
-              onChange={(event) => chooseFunction(event.target.value)}
-              fullWidth
-            >
-              {filteredFunctions.map((item) => (
+            <TextField label="Buscar" value={filter} onChange={(event) => setFilter(event.target.value)} fullWidth />
+            <TextField select label="Función o trigger" value={selectedId} onChange={(event) => chooseFunction(event.target.value)} fullWidth>
+              <ListSubheader>Funciones auxiliares</ListSubheader>
+              {visibleHelpers.map((item) => (
                 <MenuItem key={item.id} value={item.id}>
-                  {item.name}{item.triggerOnly ? ' · trigger' : ''}{used.has(functionKey(item)) ? ' · ejecutada' : ''}
+                  {item.name}{used.has(helperKey(item)) ? ' · probada' : ''}
+                </MenuItem>
+              ))}
+              <ListSubheader>Triggers</ListSubheader>
+              {visibleTriggers.map((item) => (
+                <MenuItem key={item.id} value={item.id}>
+                  {item.name}{usedTriggerCount > 0 && (item.triggerBindings || []).every((entry) => used.has(triggerKey(item, entry))) ? ' · probada' : ''}
                 </MenuItem>
               ))}
             </TextField>
@@ -178,93 +252,69 @@ export default function FuncionesSqlPage() {
             {selected && (
               <>
                 <Box>
-                  <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{selected.name}</Typography>
-                  <Typography variant="body2" color="text.secondary">{selected.arguments || 'Sin parámetros'} → {selected.returns}</Typography>
-                  <Typography variant="caption" color="text.secondary">Tipo: {selected.volatility}</Typography>
+                  <Typography variant="h6">{selected.name}</Typography>
+                  <Typography color="text.secondary">{selected.description}</Typography>
                 </Box>
 
-                {selected.triggerOnly ? (
-                  <Stack spacing={1.5}>
-                    <Alert severity="warning">
-                      Esta función se ejecuta desde un trigger de tabla. Elige una operación disponible para preparar la función CRUD que lo activa; completa datos válidos y la llamada se revierte al terminar.
-                      {selected.triggerTables?.length ? ` Tablas asociadas: ${selected.triggerTables.join(', ')}.` : ''}
-                    </Alert>
-                    {(selected.triggerBindings || []).map((binding) => (
-                      <Box key={`${binding.trigger}-${binding.table}`}>
-                        <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                          {binding.trigger} · {binding.table}
-                        </Typography>
-                        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>
-                          {(binding.events || []).map((operation) => {
-                            const available = functions.some((item) =>
-                              item.name === `fn_crud_${operation.toLowerCase()}_${sqlName(binding.table)}`,
-                            )
-                            return (
-                              <Button
-                                key={operation}
-                                size="small"
-                                variant="outlined"
-                                disabled={!available}
-                                onClick={() => prepareTriggerOperation(binding, operation)}
-                              >
-                                Preparar {operation}
-                              </Button>
-                            )
-                          })}
-                        </Stack>
-                      </Box>
-                    ))}
-                  </Stack>
-                ) : parameters.length > 0 ? (
-                  <Stack spacing={1.5}>
+                {!selected.triggerOnly ? (
+                  <>
                     {parameters.map((parameter, index) => (
                       <TextField
                         key={`${parameter.name}-${index}`}
-                        label={`${parameter.name} (${parameter.type})${parameter.optional ? ' · opcional' : ''}`}
-                        helperText={parameter.type === 'json' || parameter.type === 'jsonb' || parameter.type.endsWith('[]')
-                          ? 'Introduce JSON válido.'
-                          : parameter.optional ? 'Déjalo vacío para usar el valor predeterminado.' : 'Parámetro requerido.'}
-                        multiline={parameter.type === 'json' || parameter.type === 'jsonb' || parameter.type.endsWith('[]')}
-                        minRows={parameter.type === 'json' || parameter.type === 'jsonb' || parameter.type.endsWith('[]') ? 2 : 1}
-                        value={values[index] ?? initialValue(parameter)}
-                        onChange={(event) => setValues((current) => current.map((value, itemIndex) => itemIndex === index ? event.target.value : value))}
+                        label={parameter.name}
+                        helperText={parameter.optional ? 'Opcional' : ''}
+                        value={values[index] ?? initialValue(selected, parameter)}
+                        onChange={(event) => setValues((current) => current.map((value, itemIndex) =>
+                          itemIndex === index ? event.target.value : value,
+                        ))}
                         fullWidth
                       />
                     ))}
-                  </Stack>
+                    <Button variant="contained" startIcon={running ? <CircularProgress size={18} color="inherit" /> : <PlayArrowOutlined />}
+                      disabled={running} onClick={runHelper} sx={{ alignSelf: 'flex-start' }}>
+                      Ejecutar y ver respuesta
+                    </Button>
+                  </>
                 ) : (
-                  <Typography variant="body2" color="text.secondary">Esta función no requiere parámetros.</Typography>
+                  <Stack spacing={1.5}>
+                    <TextField select label="Trigger asociado" value={bindingIndex}
+                      onChange={(event) => loadSample(selected, bindings[Number(event.target.value)], Number(event.target.value))} fullWidth>
+                      {bindings.map((entry, index) => (
+                        <MenuItem key={`${entry.trigger}-${entry.table}`} value={index}>
+                          {entry.trigger} · {entry.table} · {(entry.events || []).join(', ')}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                    {sampleLoading ? <CircularProgress size={24} /> : sample && (
+                      sample.available ? (
+                        <>
+                          <Typography variant="body2" color="text.secondary">
+                            Ejemplo preparado: operación {sample.operation} en {sample.table}.
+                          </Typography>
+                          <TextField label="Clave de ejemplo" value={keyText} onChange={(event) => setKeyText(event.target.value)} multiline minRows={2} fullWidth />
+                          <TextField label="Datos de ejemplo" value={dataText} onChange={(event) => setDataText(event.target.value)} multiline minRows={3} fullWidth />
+                          <Button variant="contained" startIcon={running ? <CircularProgress size={18} color="inherit" /> : <PlayArrowOutlined />}
+                            disabled={running || !sample.available} onClick={runTrigger} sx={{ alignSelf: 'flex-start' }}>
+                            Probar trigger y ver respuesta
+                          </Button>
+                        </>
+                      ) : <Alert severity="warning">{sample.message}</Alert>
+                    )}
+                  </Stack>
                 )}
-
-                <Button
-                  variant="contained"
-                  startIcon={running ? <CircularProgress size={18} color="inherit" /> : <PlayArrowOutlined />}
-                  disabled={running || selected.triggerOnly}
-                  onClick={runFunction}
-                  sx={{ alignSelf: 'flex-start' }}
-                >
-                  Ejecutar y ver resultado
-                </Button>
               </>
             )}
 
-            {!loading && functions.length === 0 && <Alert severity="warning">No se encontraron funciones disponibles.</Alert>}
+            {!loading && functions.length === 0 && <Alert severity="warning">No se encontraron funciones auxiliares ni triggers.</Alert>}
             {error && <Alert severity="error">{error}</Alert>}
             {result !== null && (
-              <Box component="section" aria-label="Resultado de la función">
-                <Typography variant="h6" sx={{ mb: 1 }}>Resultado</Typography>
-                {result.length === 0 ? (
-                  <Typography color="text.secondary">La función no devolvió filas.</Typography>
-                ) : (
-                  <Box component="pre" sx={{ m: 0, p: 2, overflow: 'auto', bgcolor: 'action.hover', borderRadius: 1, fontSize: 13 }}>
-                    {JSON.stringify(result, null, 2)}
-                  </Box>
-                )}
+              <Box component="section" aria-label="Respuesta">
+                <Typography variant="h6" sx={{ mb: 1 }}>Respuesta</Typography>
+                <Box component="pre" sx={{ m: 0, p: 2, overflow: 'auto', bgcolor: 'action.hover', borderRadius: 1, fontSize: 13 }}>
+                  {JSON.stringify(result, null, 2)}
+                </Box>
               </Box>
             )}
-            <Typography variant="caption" color="text.secondary">
-              Cobertura de llamadas directas: {usedCount} de {callable.length}. El progreso se guarda solo en este navegador.
-            </Typography>
           </Stack>
         )}
       </Card>

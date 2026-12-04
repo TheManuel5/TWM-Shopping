@@ -201,10 +201,10 @@ public sealed class CommerceService(DatabaseService database, StateService state
         var discount = Math.Round(netBase * percent / 100m, MidpointRounding.AwayFromZero);
         var net = netBase - discount;
         var iva = Math.Round(net * .19m, MidpointRounding.AwayFromZero);
-        var shipping =
-            request.DeliveryMode == "Despacho" && width > 0 && depth > 0 && height > 0
-                ? Math.Round(2000 + width * depth * height * .25m, MidpointRounding.AwayFromZero)
-                : 0;
+        var hasShippingDimensions = weight > 0 && width > 0 && depth > 0 && height > 0;
+        var shipping = request.DeliveryMode == "Despacho" && hasShippingDimensions
+            ? Math.Round(2000 + width * depth * height * .25m, MidpointRounding.AwayFromZero)
+            : 0;
         var fixedShipping = false;
         var custom = await RelationalStore.Query(
             c,
@@ -242,6 +242,10 @@ public sealed class CommerceService(DatabaseService database, StateService state
             shipping = Number(zone, "rate");
             fixedShipping = true;
         }
+        if (request.DeliveryMode == "Despacho" && !fixedShipping && !hasShippingDimensions)
+            throw new ArgumentException(
+                "No se puede calcular el despacho: configura una tarifa para la comuna o completa el peso y las dimensiones del artículo."
+            );
         return new(
             seller!,
             addressId,
@@ -412,6 +416,7 @@ public sealed class CommerceService(DatabaseService database, StateService state
                     ct
                 );
             else
+            {
                 await RelationalStore.Insert(
                     c,
                     tx,
@@ -429,6 +434,25 @@ public sealed class CommerceService(DatabaseService database, StateService state
                     },
                     ct
                 );
+                if (
+                    !await RelationalStore.HasTriggerFunction(
+                        c,
+                        tx,
+                        "comprar",
+                        "tg_descuento_stock",
+                        ct
+                    )
+                )
+                    await RelationalStore.MoveStock(
+                        c,
+                        tx,
+                        (int)Number(row, "dbId"),
+                        plan.Seller,
+                        (int)Number(row, "variant"),
+                        qty,
+                        ct
+                    );
+            }
         }
         var total = await RelationalStore.Query(
             c,
