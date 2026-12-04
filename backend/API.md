@@ -64,12 +64,16 @@ Configura `ConnectionStrings__PostgreConnection` en `backend/TWM.API/.env` para 
 
 El comando registra versión y checksum en `twm_meta.schema_migrations`. La API solo valida los objetos requeridos al arrancar; no crea ni modifica el esquema de forma automática. Las migraciones propias están en `database/migrations/` y preservan los cuatro archivos fuente.
 
-Para las pruebas de la base local, el Emprendedor `20.000.001-3` tiene permisos de vendedor/Admin. Define o restablece su contraseña localmente (el script no la muestra). El RUT debe existir en `Cliente` o `Emprendedor` antes de asignar Admin:
+### Cuentas de prueba locales
 
-```powershell
-.\backend\scripts\Set-LocalAdministrator.ps1 -Rut '20.000.001-3'
-.\backend\scripts\Set-LocalPassword.ps1 -Rut '20.000.001-3'
-```
+Después de cargar `database/inserts.sql` y aplicar las migraciones, se pueden usar estas cuentas sintéticas. La migración `008_local_test_accounts.sql` actualiza sus hashes BCrypt y permisos sin crear filas nuevas:
+
+| Perfil | RUT | Contraseña |
+| --- | --- | --- |
+| Comprador | `10.000.101-2` | `ClienteTWM2026!` |
+| Vendedor/Admin | `20.000.001-3` | `AdminVendedorTWM2026!` |
+
+Estas credenciales son solo para desarrollo y pruebas locales; no las uses en producción. Al hacer `pull`, cada integrante debe ejecutar `backend/scripts/Apply-DatabaseMigrations.ps1` contra su base de pruebas para aplicar la migración `008`.
 
 El panel **Funciones Olga** se abre en `/admin/funciones-sql`, solo para Admin. Esa ruta puede cargar sin descargar el estado completo de la tienda. El selector muestra las cinco funciones auxiliares de RUN/RUT y correo, y las rutinas asociadas a triggers de tablas `public`. No muestra funciones CRUD, consultas parametrizadas ni vistas. Los parámetros de ejemplo aparecen rellenados al elegir una función; los triggers cargan una fila y una operación de ejemplo. Las demostraciones se ejecutan dentro de una transacción revertida.
 
