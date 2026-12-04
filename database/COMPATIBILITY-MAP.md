@@ -29,7 +29,7 @@ Inventario y estado de adaptación entre los cuatro TXT entregados y el modelo e
 | Credenciales | `Passwd CHAR(32)` validado como hexadecimal | Migraciones 003/005 admiten BCrypt y transición de hashes legacy |
 | Cliente | `fn_crud_update_cliente` exige todos los campos y no cambia RUN | Migración 001 añade función parcial; se actualizan solo campos enviados y RUN sigue inmutable |
 
-Las migraciones 001–007 se aplicaron a las dos bases locales aisladas. 001 implementa actualización parcial de Cliente; 002 añade `shopping_ui` y cotizaciones; 003/005 adaptan credenciales; 004 añade compatibilidad y CRUD JSONB; 006 completa defaults y descripciones; 007 sincroniza relaciones. En la base limpia integrada se habilitó como Admin el cliente de prueba `10.000.001-6` (el RUT `20.000.001-3` no existe en los TXT entregados). La antigua base no se eliminó.
+Las migraciones 001–007 se aplicaron a las dos bases locales aisladas. 001 implementa actualización parcial de Cliente; 002 añade `shopping_ui` y cotizaciones; 003/005 adaptan credenciales; 004 añade compatibilidad y CRUD JSONB; 006 completa defaults y descripciones; 007 sincroniza relaciones. El Emprendedor `20.000.001-3`, que sí está en los TXT entregados, se conserva y tiene permisos de vendedor/Admin en la base local. La antigua base no se eliminó.
 
 Los volcados `--schema-only` de `twm_shopping_entrega_test` y `twm_shopping_integrated_test` coinciden exactamente al ignorar los tokens aleatorios de `pg_dump`. Ambas tienen 44 tablas, 8 vistas, 254 columnas, 358 restricciones, 47 índices, 45 defaults, 328 funciones en `public` y 35 triggers públicos. Esta igualdad entre las dos bases locales no sustituye la comparación pendiente con el modelo antiguo del proyecto.
 

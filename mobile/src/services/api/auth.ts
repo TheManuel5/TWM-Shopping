@@ -43,14 +43,23 @@ export function changePassword(payload: ChangePasswordPayload): Promise<void> {
 }
 
 export async function fetchGeography(): Promise<GeographyCollection> {
-  const snapshot = await apiGet<{
-    collections?: { geography?: Partial<GeographyCollection> };
-  }>('/state', { skipUnauthorizedEvent: true });
-  const geo = snapshot.collections?.geography;
+  const geo = await apiGet<Partial<GeographyCollection>>('/state/geography', {
+    skipUnauthorizedEvent: true,
+  });
   return {
     regions: Array.isArray(geo?.regions) ? geo.regions : [],
-    provinces: Array.isArray(geo?.provinces) ? geo.provinces : [],
-    communes: Array.isArray(geo?.communes) ? geo.communes : [],
+    provinces: Array.isArray(geo?.provinces)
+      ? geo.provinces.map((province) => ({
+          ...province,
+          id_region: province.id_region ?? province.region_id ?? 0,
+        }))
+      : [],
+    communes: Array.isArray(geo?.communes)
+      ? geo.communes.map((commune) => ({
+          ...commune,
+          id_provincia: commune.id_provincia ?? commune.provincia_id ?? 0,
+        }))
+      : [],
   };
 }
 

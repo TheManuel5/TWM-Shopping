@@ -114,11 +114,11 @@ Las cuentas provienen de los SQL del equipo; la aplicación no crea cuentas de d
 - Administrador es un permiso adicional que se asigna expresamente.
 - «Modo de uso» elige una sola vista y sus acciones; no crea cuentas ni otorga permisos.
 
-El RUT **20.000.001-3** no existe en los cuatro TXT entregados. Para verificar el Admin en la base limpia local se habilitó el cliente de prueba **10.000.001-6**; su contraseña es temporal y debe cambiarse antes de compartir el equipo. Para habilitar otra cuenta, el RUT debe existir primero en Cliente o Emprendedor:
+El RUT **20.000.001-3** sí existe en los TXT entregados como Emprendedor y se conserva en la base local con permisos de vendedor/Admin. No se añadió una cuenta nueva. La contraseña temporal de pruebas se establece solo en el entorno local y no se guarda en el repositorio. Para habilitar otra cuenta, el RUT debe existir primero en Cliente o Emprendedor:
 
 ```powershell
-.\backend\scripts\Set-LocalAdministrator.ps1 -Rut '10.000.001-6'
-.\backend\scripts\Set-LocalPassword.ps1 -Rut '10.000.001-6'
+.\backend\scripts\Set-LocalAdministrator.ps1 -Rut '20.000.001-3'
+.\backend\scripts\Set-LocalPassword.ps1 -Rut '20.000.001-3'
 ```
 
 El script pide la contraseña de forma privada. Para asignar administración a otro RUT existente:

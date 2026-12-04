@@ -89,6 +89,48 @@ public sealed partial class RelationalStore
     static JsonArray CloneRows(IEnumerable<JsonNode?> rows) =>
         new(rows.Select(x => x?.DeepClone()).ToArray());
 
+    public async Task<JsonObject> ReadGeography(
+        NpgsqlConnection c,
+        NpgsqlTransaction? tx,
+        CancellationToken ct
+    )
+    {
+        var regions = await Query(
+            c,
+            tx,
+            "SELECT to_jsonb(t)::text FROM public.region t ORDER BY id",
+            ct
+        );
+        var provinces = await Query(
+            c,
+            tx,
+            "SELECT to_jsonb(t)::text FROM public.provincia t ORDER BY id",
+            ct
+        );
+        var communes = await Query(
+            c,
+            tx,
+            "SELECT to_jsonb(t)::text FROM public.comuna t ORDER BY id",
+            ct
+        );
+        foreach (var province in provinces)
+        {
+            if (province is JsonObject item && item["id_region"] == null && item["region_id"] is JsonNode regionId)
+                item["id_region"] = regionId.DeepClone();
+        }
+        foreach (var commune in communes)
+        {
+            if (commune is JsonObject item && item["id_provincia"] == null && item["provincia_id"] is JsonNode provinceId)
+                item["id_provincia"] = provinceId.DeepClone();
+        }
+        return new JsonObject
+        {
+            ["regions"] = regions,
+            ["provinces"] = provinces,
+            ["communes"] = communes,
+        };
+    }
+
     public async Task Load(
         NpgsqlConnection c,
         NpgsqlTransaction? tx,
@@ -120,9 +162,10 @@ public sealed partial class RelationalStore
             "SELECT (to_jsonb(d)||jsonb_build_object('cliente_id',coalesce(d.cliente_id,(SELECT r.cliente_id FROM public.registrar r WHERE r.direccion_id=d.cpostal ORDER BY r.cliente_id LIMIT 1))))::text FROM public.direccion d",
             ct
         );
-        var communes = await Table("comuna");
-        var provinces = await Table("provincia");
-        var regions = await Table("region");
+        var geography = await ReadGeography(c, tx, ct);
+        var regions = Rows(geography["regions"]);
+        var provinces = Rows(geography["provinces"]);
+        var communes = Rows(geography["communes"]);
         var preferred = await Query(
             c,
             tx,

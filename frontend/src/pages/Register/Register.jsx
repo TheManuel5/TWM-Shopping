@@ -27,11 +27,12 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import AuthPageShell from '../../components/auth/AuthPageShell'
 import { limitChileanPhone, phonePattern } from '../../utils/validation'
 
+import { API_MODE, apiService } from '../../services/api'
 import { registerLocal } from '../../services/demoAuth'
 
 const fieldStyles = {
@@ -149,7 +150,9 @@ function RegisterField({ children, htmlFor }) {
 
 export default function Register() {
   const navigate = useNavigate()
-  const [geography] = useCollection('geography', { regions: [], provinces: [], communes: [] })
+  const [storedGeography] = useCollection('geography', { regions: [], provinces: [], communes: [] })
+  const [remoteGeography, setRemoteGeography] = useState(null)
+  const geography = remoteGeography ?? storedGeography
   const [regionId, setRegionId] = useState('')
   const [provinceId, setProvinceId] = useState('')
   const [communeId, setCommuneId] = useState('')
@@ -170,6 +173,30 @@ export default function Register() {
   const [submitted, setSubmitted] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const errors = validateRegisterForm(formData)
+
+  useEffect(() => {
+    if (!API_MODE) return undefined
+    let active = true
+    apiService.getGeography()
+      .then(raw => {
+        if (!active) return
+        setRemoteGeography({
+          regions: Array.isArray(raw.regions) ? raw.regions : [],
+          provinces: Array.isArray(raw.provinces) ? raw.provinces.map(item => ({
+            ...item,
+            id_region: item.id_region ?? item.region_id,
+          })) : [],
+          communes: Array.isArray(raw.communes) ? raw.communes.map(item => ({
+            ...item,
+            id_provincia: item.id_provincia ?? item.provincia_id,
+          })) : [],
+        })
+      })
+      .catch(error => {
+        if (active) setErrorMsg(`No se pudieron cargar las regiones, provincias y comunas. ${error.message}`)
+      })
+    return () => { active = false }
+  }, [])
 
   const getFieldError = (fieldName) => (
     (submitted || touchedFields[fieldName]) ? errors[fieldName] : ''
@@ -503,8 +530,8 @@ export default function Register() {
 
           <TextField required fullWidth label="Fecha de nacimiento" type="date" name="fechaNacimiento" value={formData.fechaNacimiento} onChange={handleChange} error={submitted && Boolean(errors.fechaNacimiento)} helperText={submitted && errors.fechaNacimiento} slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: dateKey() } }} />
           <TextField required select label="Región de despacho" value={regionId} onChange={event => { setRegionId(event.target.value); setProvinceId(''); setCommuneId('') }}>{geography.regions.map(region => <MenuItem key={region.id} value={region.id}>{region.nombre}</MenuItem>)}</TextField>
-          <TextField required select label="Provincia de despacho" value={provinceId} onChange={event => { setProvinceId(event.target.value); setCommuneId('') }}>{geography.provinces.filter(province => province.id_region === regionId).map(province => <MenuItem key={province.id} value={province.id}>{province.nombre}</MenuItem>)}</TextField>
-          <TextField required select label="Comuna de despacho" value={communeId} onChange={event => setCommuneId(event.target.value)}>{geography.communes.filter(commune => commune.id_provincia === provinceId).map(commune => <MenuItem key={commune.id} value={commune.id}>{commune.nombre}</MenuItem>)}</TextField>
+          <TextField required select label="Provincia de despacho" value={provinceId} onChange={event => { setProvinceId(event.target.value); setCommuneId('') }}>{geography.provinces.filter(province => String(province.id_region) === String(regionId)).map(province => <MenuItem key={province.id} value={province.id}>{province.nombre}</MenuItem>)}</TextField>
+          <TextField required select label="Comuna de despacho" value={communeId} onChange={event => setCommuneId(event.target.value)}>{geography.communes.filter(commune => String(commune.id_provincia) === String(provinceId)).map(commune => <MenuItem key={commune.id} value={commune.id}>{commune.nombre}</MenuItem>)}</TextField>
           <TextField required label="Número de la dirección" type="number" value={streetNumber} onChange={event => setStreetNumber(event.target.value)} slotProps={{ htmlInput: { min: 1, step: 1 } }} />
           <Button
             disabled={busy}

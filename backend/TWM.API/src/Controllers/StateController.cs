@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TWM.API.Dtos;
@@ -22,6 +23,10 @@ public sealed class StateController(StateService state) : ControllerBase
         var bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, Json);
         return File(bytes, "application/json; charset=utf-8");
     }
+
+    [HttpGet("geography")]
+    [ProducesResponseType<JsonObject>(StatusCodes.Status200OK)]
+    public Task<JsonObject> Geography(CancellationToken ct) => state.ReadGeography(ct);
 
     [Authorize, HttpPut("transaction"), RequestSizeLimit(15000000)]
     [ProducesResponseType<StateSnapshotResponse>(StatusCodes.Status200OK)]

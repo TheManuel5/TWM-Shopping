@@ -59,12 +59,14 @@ export interface GeoProvince {
   id: number;
   nombre: string;
   id_region: number;
+  region_id?: number;
 }
 
 export interface GeoCommune {
   id: number;
   nombre: string;
   id_provincia: number;
+  provincia_id?: number;
 }
 
 export interface GeographyCollection {

@@ -64,11 +64,11 @@ Configura `ConnectionStrings__PostgreConnection` en `backend/TWM.API/.env` para 
 
 El comando registra versión y checksum en `twm_meta.schema_migrations`. La API solo valida los objetos requeridos al arrancar; no crea ni modifica el esquema de forma automática. Las migraciones propias están en `database/migrations/` y preservan los cuatro archivos fuente.
 
-Para las pruebas de la base limpia local, el cliente de prueba `10.000.001-6` tiene acceso Admin. Define o restablece su contraseña localmente (el script no la muestra). El RUT debe existir en `Cliente` o `Emprendedor` antes de asignar Admin:
+Para las pruebas de la base local, el Emprendedor `20.000.001-3` tiene permisos de vendedor/Admin. Define o restablece su contraseña localmente (el script no la muestra). El RUT debe existir en `Cliente` o `Emprendedor` antes de asignar Admin:
 
 ```powershell
-.\backend\scripts\Set-LocalAdministrator.ps1 -Rut '10.000.001-6'
-.\backend\scripts\Set-LocalPassword.ps1 -Rut '10.000.001-6'
+.\backend\scripts\Set-LocalAdministrator.ps1 -Rut '20.000.001-3'
+.\backend\scripts\Set-LocalPassword.ps1 -Rut '20.000.001-3'
 ```
 
 El panel **Funciones Olga** se abre en `/admin/funciones-sql`, solo para Admin. Esa ruta puede cargar sin descargar el estado completo de la tienda. El selector muestra las cinco funciones auxiliares de RUN/RUT y correo, y las rutinas asociadas a triggers de tablas `public`. No muestra funciones CRUD, consultas parametrizadas ni vistas. Los parámetros de ejemplo aparecen rellenados al elegir una función; los triggers cargan una fila y una operación de ejemplo. Las demostraciones se ejecutan dentro de una transacción revertida.

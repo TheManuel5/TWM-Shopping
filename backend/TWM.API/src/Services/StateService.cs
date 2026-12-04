@@ -119,6 +119,18 @@ public sealed class StateService(
         return data;
     }
 
+    public async Task<JsonObject> ReadGeography(CancellationToken ct)
+    {
+        await using var c = await database.Open(ct);
+        await using var tx = await c.BeginTransactionAsync(
+            System.Data.IsolationLevel.RepeatableRead,
+            ct
+        );
+        var geography = await relational.ReadGeography(c, tx, ct);
+        await tx.CommitAsync(ct);
+        return geography;
+    }
+
     public async Task Save(
         NpgsqlConnection c,
         NpgsqlTransaction tx,

@@ -71,8 +71,13 @@ async function withCredentialFallback(password, send) {
 
 export const apiService = {
   getState: onProgress => fetchJsonWithProgress('/state', onProgress),
+  getGeography: () => fetchApi('/state/geography'),
   commit: (changes, revision, delta = false, deleted = {}) => fetchApi('/state/transaction', { method: 'PUT', body: JSON.stringify({ changes, revision, delta, deleted }) }),
   login: credentials => withCredentialFallback(credentials?.password, password => fetchApi('/auth/login', { method: 'POST', body: JSON.stringify({ ...credentials, password }) })),
+  register: async values => {
+    const password = await hashForTransport(values?.password)
+    return fetchApi('/auth/register', { method: 'POST', body: JSON.stringify({ ...values, password }) })
+  },
   me: () => fetchApi('/auth/me'),
   logout: () => fetchApi('/auth/logout', { method: 'POST' }),
   changePassword: async values => {

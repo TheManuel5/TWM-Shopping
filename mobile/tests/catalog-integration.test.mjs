@@ -45,6 +45,26 @@ test('las imágenes relativas siguen al backend configurado y conservan las abso
   assert.equal(images.gallery({ ...item, imagen: 'https://example.com/photo.webp' }).sources[0].uri, 'https://example.com/photo.webp');
 });
 
+test('adapta los nombres de claves geográficas de PostgreSQL al formulario móvil', async () => {
+  const { shared } = runtime();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    assert.match(String(url), /\/state\/geography$/);
+    return new Response(JSON.stringify({
+      regions: [{ id: 1, nombre: 'Región' }],
+      provinces: [{ id: 12, nombre: 'Provincia', region_id: 1 }],
+      communes: [{ id: 123, nombre: 'Comuna', provincia_id: 12 }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const geography = await shared.fetchGeography();
+    assert.equal(geography.provinces[0].id_region, 1);
+    assert.equal(geography.communes[0].id_provincia, 12);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('el transporte de catálogo mantiene ruta, revisión y escritura delta al integrar el cliente', async () => {
   const { gateway } = runtime();
   const calls = [];
