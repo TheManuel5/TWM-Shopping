@@ -25,7 +25,9 @@
 - [x] **2b. `twm_shopping_entrega_test` vs `twm_shopping_integrated_test`:** los volcados de esquema coinciden exactamente (ignorando tokens aleatorios de `pg_dump`); 44 tablas, 8 vistas, 254 columnas, 358 restricciones, 47 índices, 45 defaults, 328 funciones y 35 triggers públicos.
 - [ ] **2c. Comparación con el modelo antiguo:** completar diferencias por objeto de restricciones, índices, defaults, datos semilla, firmas de funciones y asociación exacta de todos los triggers.
   - [x] Reconstruir el esquema antiguo desde `database/create_tables.sql`, `database/funciones.sql` y `database/triggers.sql` en una base temporal; comparar los recuentos estructurales.
-  - [ ] Revisar definiciones exactas por objeto y comparar datos semilla; el esquema temporal se cargó sin `database/inserts.sql`.
+  - [x] Comparar definiciones exactas de tablas, vistas, columnas/defaults, restricciones, índices, funciones y triggers; resumen en `database/COMPATIBILITY-MAP.md`.
+  - [x] Cargar `database/inserts.sql` en una base temporal y comparar recuentos: 37 tablas con el mismo nombre, 18 con el mismo total y 19 con diferencias.
+  - [ ] Comparar registros fila a fila si se decide trasladar la semilla antigua; las dos semillas son distintas y no se copiaron datos entre bases.
 - [x] **3. `database/migrations/001–007`:** implementar migraciones propias con versión/checksum, sin borrar ni renombrar objetos originales.
   - [x] Añadir función de actualización parcial de Cliente; mantener RUN inmutable.
   - [x] Añadir tablas auxiliares de app, cotizaciones, compatibilidad, credenciales BCrypt y relaciones espejo.
@@ -41,6 +43,8 @@
   - [ ] Completar comprobación de todos los payloads y tablas en una base limpia.
 - [x] **6. `RelationalWrites.cs`, `AccountService.cs`, `CommerceService.cs`:** enrutar escrituras a tablas `public` por las funciones CRUD de la base; usar funciones insert/update/delete y transacciones para operaciones compuestas.
   - [x] Cubrir firmas CRUD JSONB y tipadas; sincronizar relaciones app con las tablas entregadas mediante funciones.
+  - [x] Comprobar cobertura CRUD: las 44 tablas públicas tienen función de insert, update y delete (132/132 nombres presentes).
+  - [x] Probar una actualización de ejemplo por función en copia temporal: 42/42 tablas con filas aceptaron el payload; `cotizacion` y `desears` están vacías. Todo se revirtió.
   - [x] Revisar que el backend no ejecute `INSERT`/`UPDATE`/`DELETE` directos sobre tablas `public`.
   - [ ] Completar comprobación de cada tabla y cada payload contra la base limpia.
 - [x] **7. Cliente:** conectar actualización parcial en API y conservar valores omitidos; RUN no se actualiza.
@@ -63,6 +67,8 @@
   - [x] Compilar frontend web.
   - [x] Ajustar el host API por defecto para que coincida con el hostname web y conservar las cookies Admin.
   - [x] Instalar dependencias móviles desde lockfile y pasar `npm run typecheck`.
+  - [x] Ejecutar pruebas móviles: `npm test` pasa (15 pruebas).
+  - [x] Ejecutar `npm run lint` en móvil.
   - [ ] Revisar sesión Admin, contrato y errores en móvil.
 - [x] **12. `README.md`, `backend/API.md`, `database/COMPATIBILITY-MAP.md` y TXT:** documentar migraciones y orden de instalación; anotar cambios en tres TXT sin tocar los inserts ni cambiar el esquema fuente.
 - [ ] **13. Revisión final:** completar revisión funcional, documental y de datos.
@@ -74,7 +80,7 @@
   - [x] Probar en transacción actualización parcial, rechazo de RUN e inserciones representativas con `ROLLBACK`.
   - [x] Compilar frontend; compilación correcta, con aviso de bundle principal >500 kB.
   - [x] Compilar backend con el SDK .NET 10.0.404 en una salida aislada: 0 errores, 0 advertencias.
-  - [x] Revisar flujos principales y logs de API; frontend `npm run check` pasa (16 pruebas) y móvil `npm run typecheck` pasa.
+  - [x] Revisar flujos principales y logs de API; frontend `npm run check` pasa (16 pruebas), móvil `npm test` (15), `npm run lint` y `npm run typecheck` pasan.
   - [ ] Revisar visualmente la interfaz y terminar auditoría exhaustiva del esquema/datos.
 
 ## Notas de operación y límites conocidos

@@ -44,7 +44,49 @@ Se reconstruyó temporalmente el esquema anterior desde `database/create_tables.
 | Funciones | 291 | 328 | +37 |
 | Triggers asociados | 39 | 35 | -4 |
 
-La diferencia esperada incluye objetos de compatibilidad y la sincronización de las relaciones entregadas. Falta revisar las definiciones exactas por objeto y comparar los datos semilla; los totales no bastan para certificar esa equivalencia.
+Comparación exacta de definiciones en `public` (incluye expresiones de default, DDL de restricciones/índices, cuerpos y firmas de funciones, y asociaciones de triggers):
+
+| Objeto | Añadidos | Retirados | Definición cambiada |
+|---|---:|---:|---:|
+| Tablas | 7 | 4 | 0 |
+| Vistas | 6 | 12 | 2 |
+| Columnas | 39 | 22 | 79 |
+| Restricciones | 128 | 162 | 24 |
+| Índices | 10 | 40 | 10 |
+| Funciones | 206 | 169 | 118 |
+| Triggers | 35 | 39 | 0 |
+
+Entre los nombres que cambian están `Categoría`/`categoria`, `Mensajeria`/`mesajeria` y `Pregunta`/`preguntas`; `TieneDire` no tiene una tabla homónima en la base integrada. También aparecen las tablas de compatibilidad `ComprarP`, `ComprarS`, `Devolver` y `Desear`. La base integrada tiene 45 defaults frente a 48 en el modelo antiguo; los defaults se compararon como parte de la definición de cada columna. Los triggers se recrean con otros nombres: por eso no hay claves de trigger idénticas aunque ambas bases tengan reglas equivalentes.
+
+Se cargó `database/inserts.sql` con triggers habilitados en una base temporal, sin errores, y se compararon recuentos exactos de filas por nombre de tabla. De 37 nombres coincidentes, 18 mantienen el recuento y 19 difieren; hay cuatro tablas antiguas sin equivalente directo (`categoría`, `mensajeria`, `pregunta`, `tienedire`) y siete tablas nuevas (`categoria`, `comprarp`, `comprars`, `desear`, `devolver`, `mesajeria`, `preguntas`). Los recuentos distintos son:
+
+| Tabla | Seed antiguo | Base integrada |
+|---|---:|---:|
+| `calificacion` | 10.000 | 1.000 |
+| `calificarp` | 5.000 | 1.001 |
+| `calificars` | 5.000 | 1.000 |
+| `caracteristicas` | 4.016 | 1.000 |
+| `comprar` | 16.114 | 3.264 |
+| `comunicarp` | 2.167 | 1.000 |
+| `comunicars` | 2.167 | 1.000 |
+| `contratar` | 12.000 | 2.000 |
+| `cotizacion` | 1.000 | 0 |
+| `desearp` | 1.500 | 1.000 |
+| `desears` | 1.500 | 0 |
+| `direccion` | 4.000 | 3.000 |
+| `oferta` | 2.000 | 1.000 |
+| `ofrecerp` | 5.016 | 1.002 |
+| `poseer` | 4.016 | 1.000 |
+| `producto` | 1.004 | 1.000 |
+| `registrar` | 2.000 | 1.000 |
+| `vender` | 12.000 | 1.000 |
+| `venta` | 12.000 | 2.000 |
+
+El seed antiguo no se copió a la base integrada. La nueva base usa los inserts entregados; sus cotizaciones empiezan vacías porque el esquema entregado no trae esa tabla con datos. No se compararon valores fila a fila ni se mezclaron semillas.
+
+La comprobación de metadatos encontró funciones CRUD de insert, update y delete para las 44 tablas públicas (132/132 nombres). Esto confirma que cada tabla tiene un punto de entrada por función; no equivale a ejecutar todos los payloads posibles. Los 35 bindings de trigger sí tuvieron una demostración aislada con rollback.
+
+En una copia temporal se llamó la función de actualización con un campo sin cambios en una fila de cada tabla con datos: 42/42 actualizaciones pasaron y se revirtieron. `cotizacion` y `desears` están vacías en la base integrada y no tenían fila de ejemplo. Las inserciones y eliminaciones por cada tabla aún requieren casos de payload específicos.
 
 ## Tablas y columnas de la entrega
 
