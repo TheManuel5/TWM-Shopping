@@ -10,6 +10,8 @@ Inventario y estado de adaptación entre los cuatro TXT entregados y el modelo e
 - Las funciones CRUD entregadas reciben parámetros por columna. El backend resuelve estas firmas y las variantes JSONB de la app; las escrituras a tablas `public` se enrutan por funciones.
 - `triggers.txt` define 25 funciones `tg_*`; las migraciones de compatibilidad añaden siete funciones `shopping_ui.sync_*`. La base activa expone cinco auxiliares y 32 funciones trigger conectadas a 35 asociaciones. El panel excluye CRUD, consultas parametrizadas y vistas.
 - Las migraciones 004 y 007 añaden tablas/vistas de compatibilidad y sincronizan relaciones app con tablas originales mediante funciones CRUD. La carga inicial respondió correctamente; los flujos principales se comprobaron en una copia E2E local.
+- El archivo entregado `create_tables.txt` define 38 tablas; las migraciones añaden seis tablas públicas (`Comprar`, `Contratar`, `DesearP`, `DesearS`, `TieneDirEmpresa`, `Cotizacion`), para un total de 44. Las 41 tablas corresponden al esquema anterior `database/create_tables.sql`, no a los TXT entregados.
+- Los TXT originales solo recibieron comentarios de instalación en `create_tables.txt`, `funciones.txt` y `triggers.txt`; no se cambiaron definiciones SQL ni inserts. `inserts.txt` coincide byte por byte con el ZIP entregado.
 
 ## Diferencias de modelo que afectan la integración
 
